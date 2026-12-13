@@ -51,9 +51,12 @@ export function analytical(r: Robot, goal: Target, start = [0, 0]): IK {
     { x, y } = goal
   const c = (x * x + y * y - a * a - b * b) / (2 * a * b)
   if (Math.abs(c) > 1 + 1e-10) return failure('Outside geometric reach')
+  // Roundoff in the cosine law otherwise splits a fully extended arm into
+  // two tiny, opposite elbows. FK still validates the limiting solution.
+  const cosine = Math.abs(1 - Math.abs(c)) <= 8 * Number.EPSILON ? Math.sign(c) : clamp(c, -1, 1)
   const solutions: Solution[] = []
   for (const sign of [-1, 1]) {
-    const q2 = sign * Math.acos(clamp(c, -1, 1))
+    const q2 = sign * Math.acos(cosine)
     const q1 =
       Math.hypot(x, y) < 1e-11 && Math.abs(a - b) < 1e-11
         ? clamp(start[0], r[0].min, r[0].max)

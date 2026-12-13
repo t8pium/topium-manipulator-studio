@@ -247,16 +247,24 @@ describe('task, timing and interchange', () => {
       { version: 1 },
       { version: 3 },
       { manipulation: undefined },
-      { robot: examples[1].robot, start: examples[1].start, target: { x: 1, y: 1 } },
+      {
+        robot: examples[1].robot,
+        start: examples[1].start,
+        alternate: undefined,
+        target: { x: 1, y: 1, phi: 0 },
+      },
       ...['radius', 'closedGap', 'offset', 'openGap'].map((k) => ({
         manipulation: { ...baseball, [k]: 0.003 },
       })),
     ]) {
       expect(() => parseScenario(JSON.stringify({ ...custom, ...patch }))).toThrow()
     }
-    expect(changeModel(custom, 2).manipulation).toBeUndefined()
+    const two = changeModel(custom, 2)
+    expect(two.manipulation).toEqual(custom.manipulation)
+    expect(parseScenario(JSON.stringify(two))).toEqual(two)
+    expect(changeModel(two, 3)).toEqual(custom)
   })
-  it('adds six payload columns only to manipulation CSVs', () => {
+  it('adds six payload columns to every manipulation CSV', () => {
     const rows = csv(m.frames)
       .split('\n')
       .map((line) => line.split(','))

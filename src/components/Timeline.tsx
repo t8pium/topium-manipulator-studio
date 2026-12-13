@@ -1,14 +1,18 @@
 import { useState, useLayoutEffect, useMemo, useRef } from 'react'
 import { ChartSpline, Play, Pause, SkipBack, Settings2, Route } from 'lucide-react'
 import { type Scenario, clamp, deg } from '../engine/types'
-import { type Frame, type Motion, phases, timing } from '../engine/trajectory'
+import { type Frame, type TaskMotion, phases, timing } from '../engine/trajectory'
+import { centre } from '../engine/gripper'
 import { type Patch } from './Setup'
 import { colors, fmt, Field, Modal, Tabs, Select } from './Controls'
 
 const metrics = ['Position', 'Velocity', 'Acceleration', 'Tool XY']
 const units = ['°', '°/s', '°/s²', 'm']
-function values(f: Frame, mode: number) {
-  if (mode === 3) return [f.x, f.y]
+function values(f: Frame, mode: number, m: TaskMotion) {
+  if (mode === 3) {
+    const p = centre(f, m.task.tool)
+    return [p.x, p.y]
+  }
   return [f.q, f.v, f.a][mode].map(deg)
 }
 function Chart({
@@ -17,7 +21,7 @@ function Chart({
   mode,
   seek,
 }: {
-  m: Motion
+  m: TaskMotion
   t: number
   mode: number
   seek: (v: number) => void
@@ -36,7 +40,7 @@ function Chart({
     top = 10,
     bottom = height - 21
   const { paths, ticks, unit } = useMemo(() => {
-    const rows = m.frames.map((f) => values(f, mode))
+    const rows = m.frames.map((f) => values(f, mode, m))
     let lo = Infinity,
       hi = -Infinity
     rows.forEach((row) =>
@@ -128,7 +132,7 @@ function Chart({
       {over && (
         <div className="tooltip" style={{ left: clamp(X(over.t) - 80, 0, width - 190) }}>
           <b>{fmt(over.t, 3)} s</b>
-          {values(over, mode).map((v, i) => (
+          {values(over, mode, m).map((v, i) => (
             <span key={i} style={{ color: colors[i] }}>
               {mode === 3 ? ['X', 'Y'][i] : 'J' + (i + 1)} {fmt(v, 3)} {unit}
             </span>
@@ -151,9 +155,10 @@ export function Timeline({
   adjust,
   plan,
   canPlan,
+  busy,
 }: {
   s: Scenario
-  m?: Motion
+  m?: TaskMotion
   current?: Frame
   t: number
   seek: (v: number) => void
@@ -164,33 +169,32 @@ export function Timeline({
   adjust: Patch
   plan: () => void
   canPlan: boolean
+  busy: boolean
 }) {
   const [mode, setMode] = useState(1),
     [open, setOpen] = useState(false)
-  const live = current ? values(current, mode) : null
+  const live = current && m ? values(current, mode, m) : null
   const labels = mode === 3 ? ['X', 'Y'] : s.robot.map((_, i) => 'J' + (i + 1))
   return (
-    <section className={s.manipulation ? 'timeline picking' : 'timeline'}>
-      {s.manipulation && (
-        <div className="phases" role="group" aria-label="Manipulation phases">
-          {phases.map((label, i) => (
-            <button
-              key={label}
-              disabled={!m}
-              title={'Seek to ' + label}
-              aria-current={current?.handling?.phase === label ? 'step' : undefined}
-              onClick={() =>
-                seek(
-                  s.duration *
-                    [0, timing.approach, timing.grasp, timing.carry, timing.home, timing.release][i],
-                )
-              }
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+    <section className="timeline picking">
+      <div className="phases" role="group" aria-label="Manipulation phases">
+        {phases.map((label, i) => (
+          <button
+            key={label}
+            disabled={!m}
+            title={'Seek to ' + label}
+            aria-current={current?.handling?.phase === label ? 'step' : undefined}
+            onClick={() =>
+              seek(
+                s.duration *
+                  [0, timing.approach, timing.grasp, timing.carry, timing.home, timing.release][i],
+              )
+            }
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="chart-top">
         <div className="heading">
           <ChartSpline />
@@ -218,7 +222,11 @@ export function Timeline({
               Plan path to view motion
             </button>
           ) : (
-            <span>Choose a reachable target to plot motion.</span>
+            <span>
+              {busy
+                ? 'Checking grasp and return…'
+                : 'Choose a reachable baseball position to plot motion.'}
+            </span>
           )}
         </div>
       )}

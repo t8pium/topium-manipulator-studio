@@ -1,4 +1,137 @@
-# Validation report · v1.1.0 · 14 December 2026
+# TOPIUM Manipulator Studio · Local v1.2.0 validation
+
+14 December 2026 · Linux · Node 24.24.0 · npm 11.21.3 · Chromium 143.0.7499.0
+
+Local branch `feature/unified-manipulation-v1-2` from [beead67](https://github.com/t8pium/topium-manipulator-studio/commit/beead67f0b5686c40d3f98eb822327f5974f20fe). No remote branch, pull request, deployment or separate portfolio change belongs to this validation.
+
+## Root cause and corrective work
+
+V1.1 allowed a scenario without a gripper. Nine presets constructed that shape. Model switching set version 1, erased the gripper and replaced XY, while Reset retained the previous model. The run, canvas, inspector, timeline and import paths could independently return to the old workflow. Built-in loading also ran the search on the UI thread.
+
+The active type now requires version 2 and baseball geometry. The input boundary converts legacy XY to the ball centre and preserves valid 3R headings. The model switch swaps arm records in both the live scene and reset baseline. The worker receives the entire scenario, including the current ball, and returns a two-leg task or an explicit failure. Diagnostics distinguish an incidental finger contact from an obstacle strike. Tool XY, workspace and route all use the gripper centre. The physical wrist remains separately measurable.
+
+## Results from a clean installation
+
+| Check | Observed result |
+| --- | --- |
+| `npm ci` | 251 packages installed from the lockfile |
+| `npm run format:check`, `npm run lint`, `npm run typecheck` | Passed |
+| `npm test` | 135 passed in seven files, 0 failed |
+| `npm run build`, `npm run portable` | Both passed. Standalone copies in the root and distribution directory match byte for byte. |
+| `npm run test:e2e` | 22 passed, 0 failed, no retries, production preview under `/topium-manipulator-studio/` |
+| `npm run test:offline` | Passed on the local file with networking disabled. The check asserted no HTTP requests, page exceptions or console errors. |
+| `npm run screenshots` | Repeated the offline checks and wrote ten genuine captures |
+
+The command order is the table order. Supply a compatible Chromium via `CHROMIUM_PATH` or install Playwright Chromium. The local run used the former. The standalone HTML SHA-256 is `3ce43afd4292d5749b46c8184efe395c92e45f2db5f9d0fcc175ce3b5212828d`.
+
+## Scenario matrix
+
+Each successful cell gives **waypoints / tree iterations / joint path length in radians** across approach and loaded return. Counts exclude jaw dwells. Seed 47 and the stored branch were used. The last row is an additional negative-X placement in Pick and place. The first ten rows are the presets.
+
+| Scene | 2R | 3R |
+| --- | --- | --- |
+| Pick and place | 4 / 0 / 2.4822 | 4 / 0 / 3.4363 |
+| Two-link basics | 4 / 0 / 5.1543 | 5 / 69 / 4.1157 |
+| Elbow up vs. down | 6 / 52 / 6.1428 | 5 / 61 / 4.9807 |
+| Unreachable target | IK failure | IK failure |
+| Near singularity | 5 / 41 / 3.8841 | 5 / 6 / 4.2199 |
+| Orientation control | 4 / 0 / 2.0025 | 4 / 0 / 5.5991 |
+| Workspace analysis | 5 / 44 / 4.0403 | 4 / 445 / 6.4504 |
+| Circular obstacle | 6 / 53 / 1.9954 | 7 / 579 / 5.7006 |
+| Obstacle avoidance | 9 / 246 / 9.5781 | 10 / 926 / 13.8685 |
+| Joint trajectory | 5 / 9 / 2.0999 | 4 / 0 / 3.6509 |
+| Behind | 5 / 52 / 3.9469 | 5 / 2 / 7.0593 |
+
+The 18 successful preset/model pairs were checked at 1,001 instants each. Independent endpoint sums, legal joints, stationary approach, attachment, released coordinates, gap, collision and repeated execution were checked in addition to the engine's swept-edge tests. Both obstacle presets rejected a straight loaded joint edge in each model. The two expected failures keep the gripper and ball visible with playback disabled. The ball at (2.80, 1.05) m is about 2.99 m from the base, beyond the 2.14 m and 2.64 m reaches of those variants.
+
+The default 3R configuration and ball at (0.65, 2.21) m were retained. Its 2R counterpart uses 1.21 m and 0.99 m links to provide 2.34 m centre reach and room to approach behind the base. Other built-in 2R arms use 1 m links. The two release positions differ because the home geometry differs.
+
+| Ball XY (m) | Model | Grasp angles (degrees) | Centre residual (m) | Released XY (m) |
+| --- | --- | --- | ---: | --- |
+| (0.65, 2.21) | 2R | 83.385, −20.249 | 1.11 × 10⁻¹⁶ | (1.514249593, 0.799252290) |
+| (0.65, 2.21) | 3R | 105.460, −67.527, 35.678 | 1.12 × 10⁻¹² | (1.604775865, 0.148250070) |
+| (−1.40, 1.30) | 2R | 171.027, −70.585 | 3.14 × 10⁻¹⁶ | (1.514249593, 0.799252290) |
+| (−1.40, 1.30) | 3R | 89.962, 101.298, −54.138 | 5.61 × 10⁻¹² | (1.604775865, 0.148250070) |
+
+## Regression evidence
+
+- **Engine.** `tests/unified.test.ts` checks both branches, asymmetric offsets, singularities, failed reach, pre-grasp, direct fallback, collision labels, fixed and moving balls, circle and box tunnelling, blocked strokes, fractional durations, model pairs and repeat cycles. The older bare-chain tests still exercise the numerical engine separately.
+- **Worker.** `tests/studio.test.tsx` delays responses and delivers them out of order after model changes and cancellation. The active 2R solution survives both late replies.
+- **Browser.** Both models run the negative-X drag through real playback at 1440 × 900 and 390 × 844. The tests inspect rendered joints, fixed base, jaw gap, gripper transform, capsule clearance, attachment, release and a second pickup. Controls and horizontal overflow are also checked at widths 320, 768, 1024 and 1366. Tests traverse all 20 preset variants, change geometry, fit the enlarged tool, reset each model, edit during carry, check Tool XY, migrate a mixed save list, protect malformed siblings and export the task.
+- **Offline.** The title matches the package version. The 3R negative-X and 2R obstacle runs each exported 361 data rows at 60 Hz over 6 seconds, with 19 and 16 columns respectively. The script also checks the elbow-down grasp, switch, reset, expected reach failure, workspace and phone playback.
+
+## Failures investigated
+
+Initial candidate scenarios had two home collisions and a behind-base 2R insertion near the shoulder stop. The selected variants were rechecked after changing the home poses and link allocation. A roundoff error at full extension created two spurious elbows and tiny repeat motion. Correcting the cosine endpoint fixed both. The direct-fallback test now starts on a valid approach axis. Its original straight edge crossed a finger. Migration checks account for the newly cached alternate arm.
+
+Screen matrices rounded sub-micrometre coordinates. The browser suite now checks both rendered matrices and the original SVG transforms before rasterisation. Branch clicks are scoped to the elbow choices. The plan and cancel controls have separate identities so the asynchronous change in action cannot reuse the button being clicked. Test cases for the retired pose jump now check the actual grasp and return. No tests were disabled.
+
+## Captures and limits
+
+[2R desktop](screenshots/two-link.png) · [3R desktop](screenshots/carry.png) · [2R phone](screenshots/phone-2r.png) · [3R phone](screenshots/phone-3r.png) · [2R full page](screenshots/mobile-2r.png) · [3R full page](screenshots/mobile.png) · [Home](screenshots/studio.png) · [Behind](screenshots/behind.png) · [Obstacle detour](screenshots/planning.png) · [Workspace](screenshots/workspace.png)
+
+This is Chromium viewport coverage. No physical phone, Safari, Firefox, actuator, force, friction, inertia or real-world safety validation was performed. Sampled workspaces ignore obstacles. Finite heading choices, branch selection, joint stops, conservative clearance bounds and search budgets can reject otherwise feasible tasks. See [engineering mathematics](ENGINEERING_MATH.md) and [migration rules](ARCHITECTURE.md).
+
+## Changed files against v1.1.0
+
+`A` added, `M` modified, `D` deleted. The sole deletion is the obsolete v1.0 standalone bundle introduced in [fa6b84f](https://github.com/t8pium/topium-manipulator-studio/commit/fa6b84f396f56f1244e941f07adf7aa850d8899c). The portable output is generated from source.
+
+```text
+M	AGENTS.md
+M	CHANGELOG.md
+M	README.md
+D	demo/index.html
+M	docs/ARCHITECTURE.md
+M	docs/ENGINEERING_MATH.md
+M	docs/PORTFOLIO_ENTRY.md
+M	docs/PROJECT_SPEC.md
+M	docs/VALIDATION.md
+M	docs/screenshots/behind.png
+M	docs/screenshots/carry.png
+A	docs/screenshots/mobile-2r.png
+M	docs/screenshots/mobile.png
+A	docs/screenshots/phone-2r.png
+A	docs/screenshots/phone-3r.png
+M	docs/screenshots/planning.png
+M	docs/screenshots/studio.png
+A	docs/screenshots/two-link.png
+M	docs/screenshots/workspace.png
+M	e2e/manipulation.spec.ts
+M	e2e/studio.spec.ts
+M	index.html
+M	package-lock.json
+M	package.json
+M	scripts/offline.mjs
+M	src/app/App.tsx
+M	src/app/plan.worker.ts
+M	src/components/Arm.tsx
+M	src/components/Canvas.tsx
+M	src/components/Header.tsx
+M	src/components/Inspector.tsx
+M	src/components/Setup.tsx
+M	src/components/Timeline.tsx
+M	src/engine/geometry.ts
+M	src/engine/gripper.ts
+M	src/engine/inverse.ts
+M	src/engine/kinematics.ts
+M	src/engine/manipulation.ts
+M	src/engine/run.ts
+M	src/engine/scenarios.ts
+M	src/engine/trajectory.ts
+M	src/engine/types.ts
+M	src/styles/studio.css
+M	tests/io.test.ts
+M	tests/kinematics.test.ts
+M	tests/manipulation.test.ts
+M	tests/studio.test.tsx
+A	tests/unified.test.ts
+```
+
+---
+
+The records below describe the releases at the time of testing. Screenshot filenames now show v1.2.0. Use the [v1.1.0 snapshot](https://github.com/t8pium/topium-manipulator-studio/tree/beead67f0b5686c40d3f98eb822327f5974f20fe/docs/screenshots) for the earlier captures.
+
+# Historical validation · v1.1.0 · 14 December 2026
 
 ## Reproduction
 
@@ -40,7 +173,7 @@ This evidence covers Chromium and emulated viewport sizes. No physical phone, fo
 
 ---
 
-# Validation report · 13 December 2026
+# Historical validation · v1.0.0 · 13 December 2026
 
 ## Scope and reproducibility
 

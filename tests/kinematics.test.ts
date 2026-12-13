@@ -103,6 +103,7 @@ describe('direct and inverse kinematics', () => {
     const samples = workspace(
       r.map((j) => ({ ...j, min: 0, max: 0.1 })),
       1000,
+      0,
     )
     expect(samples).toHaveLength(1000)
     expect(samples.every((p) => p.y >= 0 && p.x > 1.95)).toBe(true)

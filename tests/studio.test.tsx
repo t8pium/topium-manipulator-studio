@@ -1,7 +1,23 @@
 // @vitest-environment jsdom
 import { beforeAll, afterEach, it, expect, vi } from 'vitest'
-import { cleanup, render, screen, fireEvent } from '@testing-library/react'
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { compute } from '../src/engine/run'
+import type { Scenario } from '../src/engine/types'
 import { App } from '../src/app/App'
+const hold = vi.hoisted(() => ({ enabled: false, late: [] as (() => void)[], terminated: 0 }))
+vi.mock('../src/app/plan.worker?worker&inline', () => ({
+  default: class {
+    onmessage!: (event: { data: ReturnType<typeof compute> }) => void
+    postMessage(input: Scenario) {
+      const reply = () => this.onmessage({ data: compute(input) })
+      if (hold.enabled) hold.late.push(reply)
+      else reply()
+    }
+    terminate() {
+      hold.terminated++
+    }
+  },
+}))
 beforeAll(() => {
   vi.stubGlobal(
     'ResizeObserver',
@@ -18,8 +34,9 @@ beforeAll(() => {
   }
 })
 afterEach(cleanup)
-it('updates FK, invalidates an old motion and resets the scene', () => {
+it('updates FK, invalidates an old motion and resets the scene', async () => {
   render(<App />)
+  await screen.findByText('Path validated')
   const x = screen.getByTestId('pose-x').textContent
   fireEvent.change(screen.getByLabelText('Joint 1 slider'), { target: { value: 0 } })
   expect(screen.getByTestId('pose-x').textContent).not.toBe(x)
@@ -27,12 +44,14 @@ it('updates FK, invalidates an old motion and resets the scene', () => {
   fireEvent.click(screen.getByLabelText('Reset scenario'))
   expect(screen.getByTestId('pose-x').textContent).toBe(x)
 })
-it('changes model, selects a branch and applies it', () => {
+it('changes model, selects a branch and executes a grasp', async () => {
   render(<App />)
   fireEvent.click(screen.getByText('2R', { exact: false, selector: '.models button' }))
   expect(screen.queryByLabelText('Joint 3 slider')).toBeNull()
-  fireEvent.click(screen.getByText(/Elbow down/))
-  fireEvent.click(screen.getByText('Apply IK'))
+  fireEvent.click(await screen.findByText(/Elbow down/))
+  await screen.findByText('Path validated')
+  expect(screen.queryByText('Apply IK')).toBeNull()
+  fireEvent.click(screen.getByText('Grasp'))
   expect(+(screen.getByLabelText('Joint 2 angle') as HTMLInputElement).value).toBeGreaterThan(0)
 })
 it('exposes editable geometry, workspace and joint limits', () => {
@@ -45,10 +64,37 @@ it('exposes editable geometry, workspace and joint limits', () => {
   fireEvent.blur(limit)
   expect((screen.getByLabelText('Joint 1 angle') as HTMLInputElement).value).toBe('35.0')
 })
-it('shows unreachable status and disables motion for an unsolved goal', () => {
+it('shows unreachable status and disables motion for an unsolved goal', async () => {
   render(<App />)
   fireEvent.click(screen.getByLabelText('Scenarios'))
   fireEvent.click(screen.getByText('Unreachable target'))
-  expect(screen.getByText('Outside geometric reach')).toBeTruthy()
+  expect(await screen.findByText('Outside geometric reach')).toBeTruthy()
   expect((screen.getByText('Plan path') as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('terminates stale and explicitly cancelled workers even if their replies arrive late', async () => {
+  hold.enabled = true
+  hold.terminated = 0
+  try {
+    render(<App />)
+    await waitFor(() => expect(hold.late).toHaveLength(1))
+    fireEvent.click(screen.getByText('2R', { exact: false, selector: '.models button' }))
+    await waitFor(() => expect(hold.late).toHaveLength(2))
+    expect(hold.terminated).toBe(1)
+    fireEvent.click(screen.getByText('Cancel'))
+    expect(hold.terminated).toBe(2)
+    expect(screen.getByText('Plan cancelled')).toBeTruthy()
+    hold.enabled = false
+    fireEvent.click(screen.getByText('Plan path'))
+    await screen.findByText('Path validated')
+    act(() => hold.late.reverse().forEach((send) => send()))
+    fireEvent.click(screen.getByText('Grasp'))
+    expect(screen.getByTestId('phase').textContent).toBe('Grasp')
+    expect(screen.queryByLabelText('Joint 3 angle')).toBeNull()
+    expect(screen.getByText(/Elbow down/)).toBeTruthy()
+    expect(screen.getByTestId('baseball')).toBeTruthy()
+  } finally {
+    hold.enabled = false
+    hold.late.length = 0
+  }
 })

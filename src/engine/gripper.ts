@@ -44,11 +44,11 @@ export function payload(
   ball: Point = s.target,
   actuating = false,
 ): Payload {
-  const tool = s.manipulation!
+  const tool = s.manipulation
   return { tool, ball, attached, actuating, gap: gap ?? (attached ? tool.closedGap : tool.openGap) }
 }
 export function placed(s: Scenario, q: number[]) {
-  return centre(forward(s.robot, q), s.manipulation!)
+  return centre(forward(s.robot, q), s.manipulation)
 }
 export function centred(ball: Point, pose: Pose, tool: Gripper) {
   return distance(ball, centre(pose, tool)) < 1e-9

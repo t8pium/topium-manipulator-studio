@@ -16,8 +16,8 @@ import {
   FileSpreadsheet,
 } from 'lucide-react'
 import { type Scenario } from '../engine/types'
-import { csv, examples, parseScenario } from '../engine/scenarios'
-import { type Motion } from '../engine/trajectory'
+import { csv, examples, importScenario } from '../engine/scenarios'
+import { type TaskMotion } from '../engine/trajectory'
 import { Modal } from './Controls'
 
 function download(name: string, data: string, type: string) {
@@ -28,16 +28,44 @@ function download(name: string, data: string, type: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 2500)
 }
-const key = 'topium.scenarios.v1'
+const key = 'topium.scenarios.v2'
+const notice = 'Migrated v1 coordinates to baseball centres. Recheck reach and clearance.'
 function saved() {
-  const list = JSON.parse(localStorage.getItem(key) ?? '[]')
+  // Copy on first access. Preserve the original list byte for byte, even
+  // when a sibling entry is damaged or the browser refuses the new write.
+  const current = localStorage.getItem(key)
+  const raw = current ?? localStorage.getItem('topium.scenarios.v1')
+  const list: unknown = JSON.parse(raw ?? '[]')
   if (!Array.isArray(list)) throw Error()
-  return list.map((v) => parseScenario(JSON.stringify(v)))
+  const items: Scenario[] = []
+  let migrated = false,
+    damaged = 0
+  for (const item of list) {
+    try {
+      const decoded = importScenario(JSON.stringify(item))
+      items.push(decoded.scenario)
+      migrated ||= decoded.migrated
+    } catch {
+      damaged++
+    }
+  }
+  let warning = ''
+  if (damaged)
+    warning =
+      damaged + ' invalid saved entries. Originals preserved. Saving is disabled to protect them.'
+  else if (raw !== null && (current === null || migrated)) {
+    try {
+      localStorage.setItem(key, JSON.stringify(items))
+    } catch {
+      warning = 'Cannot store the converted list. Originals preserved. Export a JSON copy.'
+    }
+  }
+  return { items, migrated, warning }
 }
 interface Props {
   s: Scenario
   recorded: Scenario
-  m?: Motion
+  m?: TaskMotion
   load: (s: Scenario) => void
   reset: () => void
   theme: () => void
@@ -49,15 +77,23 @@ export function Header({ s, recorded, m, load, reset, theme, light, modified }: 
     [message, setMessage] = useState(''),
     [name, setName] = useState(''),
     [list, setList] = useState<Scenario[]>([])
+  const [readonly, protect] = useState(false)
+  const [migration, showMigration] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   function open(title: string) {
+    showMigration(false)
     setPanel(title)
     setMessage('')
     setName(s.name)
     if (title === 'Scenarios')
       try {
-        setList(saved())
+        const { items, migrated, warning } = saved()
+        protect(!!warning)
+        setList(items)
+        setMessage([migrated ? notice : '', warning].join(' ').trim())
       } catch {
+        protect(true)
+        setList([])
         setMessage('Browser storage unavailable. Use JSON to save or load.')
       }
   }
@@ -77,7 +113,9 @@ export function Header({ s, recorded, m, load, reset, theme, light, modified }: 
   async function read(f: File) {
     try {
       if (f.size > 100000) throw Error('File too large')
-      select(parseScenario(await f.text()))
+      const { scenario, migrated } = importScenario(await f.text())
+      select(scenario)
+      showMigration(migrated)
     } catch (e) {
       setMessage(
         'Import rejected. ' + (e instanceof SyntaxError ? 'Invalid JSON.' : (e as Error).message),
@@ -132,6 +170,12 @@ export function Header({ s, recorded, m, load, reset, theme, light, modified }: 
           <ChevronDown />
         </button>
       </div>
+      {migration && (
+        <div className="migration" role="status">
+          {notice}
+          <button onClick={() => showMigration(false)}>Dismiss</button>
+        </div>
+      )}
       {panel && (
         <Modal title={panel} close={() => setPanel('')}>
           {panel === 'Scenarios' ? (
@@ -144,7 +188,7 @@ export function Header({ s, recorded, m, load, reset, theme, light, modified }: 
                   onChange={(e) => setName(e.target.value)}
                 />
                 <button
-                  disabled={!name.trim() || list.some((item) => item.name === name.trim())}
+                  disabled={readonly || !name.trim() || list.some((item) => item.name === name.trim())}
                   onClick={() => write([...list, { ...s, name: name.trim() }])}
                 >
                   <Save />
@@ -177,6 +221,7 @@ export function Header({ s, recorded, m, load, reset, theme, light, modified }: 
                   </button>
                   <button
                     className="icon"
+                    disabled={readonly}
                     aria-label={'Delete saved ' + item.name}
                     onClick={() => write(list.filter((_, j) => j !== i))}
                   >
@@ -231,7 +276,9 @@ export function Header({ s, recorded, m, load, reset, theme, light, modified }: 
                         x: 'm',
                         y: 'm',
                         phi: 'rad',
-                        ...(m.task ? { ball: 'm', gap: 'm', rotation: 'rad' } : {}),
+                        ball: 'm',
+                        gap: 'm',
+                        rotation: 'rad',
                       },
                       scenario: recorded,
                       ...m,
@@ -253,24 +300,23 @@ export function Header({ s, recorded, m, load, reset, theme, light, modified }: 
                 and ten demonstrations. An asterisk marks edited inputs.
               </p>
               <p>
-                In Pick and place, drag the baseball or edit X and Y to replan. Press Play to grasp it
-                and bring it home. Play again uses the released ball. Rewind reviews the recorded
-                motion. Reset restores the original example.
+                Drag the baseball or edit X and Y to replan. Press Play to grasp it and bring it home.
+                Play again uses the released ball. Rewind reviews the recorded motion. Reset restores
+                the loaded scene in the selected arm model.
               </p>
               <p>
-                In point mode, use the joint sliders or drag the target. Apply IK jumps to a reachable
-                goal. Plan path checks the intervening motion and creates a new timeline. Change a
-                planning input to clear the old path.
+                With 2R, choose an elbow branch. Heading follows the second link. With 3R, leave heading
+                automatic or set an angle. Edits cancel the previous plan. Plan path starts a fresh
+                search immediately.
               </p>
               <p>
                 Drag empty space to pan, scroll to zoom or use the view buttons. Add a shape from the
                 toolbar, then click to place it. Edit sizes or remove shapes under Obstacles.
               </p>
               <p>
-                The dashed path follows the grasp centre in Pick and place and the tip in point mode.
-                Pick and place checks the jaw capsules and ball. Bearing details are illustrative.
-                Select Collision geometry in the toolbar to inspect the exact link capsules. Sampled
-                workspaces ignore collisions.
+                Gold and teal routes follow the gripper centre during approach and carry. Tool XY plots
+                this same point. Bearing details are illustrative. Select Collision geometry in the
+                toolbar to inspect the exact link capsules. Sampled workspaces ignore collisions.
               </p>
               <p>
                 Charts and exports describe kinematics only. Jaw motion is prescribed. No contact force,

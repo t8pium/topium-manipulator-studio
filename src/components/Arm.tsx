@@ -87,22 +87,12 @@ function Bearing({ p, r, i, hit }: { p: Point; r: number; i: number; hit: boolea
     </g>
   )
 }
-export function Arm({
-  points,
-  hits,
-  gauge,
-  parallel,
-}: {
-  parallel?: boolean
-  points: Point[]
-  hits: Hit[]
-  gauge: number
-}) {
+export function Arm({ points, hits, gauge }: { points: Point[]; hits: Hit[]; gauge: number }) {
   const base = points[0],
-    size = parallel ? Math.max(4, gauge * 0.5) : Math.max(10, gauge * 0.5)
+    size = Math.max(4, gauge * 0.5)
   const joints = points.slice(0, -1)
-  const hot = (i: number) => hits.some((h) => h.link === i || h.other === i)
-  const firstR = parallel ? Math.min(size + 13, Math.max(10, gauge * 1.45)) : size + 14
+  const hot = (i: number) => i >= 0 && hits.some((h) => h.link === i || h.other === i)
+  const firstR = Math.min(size + 13, Math.max(10, gauge * 1.45))
   return (
     <g pointerEvents="none" className="arm">
       <g transform={'translate(' + base.x + ' ' + base.y + ') scale(' + firstR / 30 + ')'}>
@@ -119,9 +109,9 @@ export function Arm({
           len = distance(p, end),
           theta = deg(Math.atan2(end.y - p.y, end.x - p.x))
         const last = i === joints.length - 1
-        const b = last && parallel ? Math.min(size, gauge / 2) : size + 4 - i * 1.5
+        const b = last ? Math.min(size, gauge / 2) : size + 4 - i * 1.5
 
-        const body = last && !parallel ? Math.max(0, len - 32) : len
+        const body = len
         return (
           <g key={i} transform={'translate(' + p.x + ' ' + p.y + ') rotate(' + theta + ')'}>
             <rect
@@ -181,35 +171,6 @@ export function Arm({
                   <rect x={x + 2} width="2" y={-b} height={2 * b} fill="#657389" />
                 </g>
               ))}
-            {last && !parallel && (
-              <g transform={'translate(' + len + ' 0) scale(' + Math.min(1, len / 62) + ')'}>
-                <rect
-                  x="-44"
-                  y="-14"
-                  width="21"
-                  height="28"
-                  fill="url(#blackmetal)"
-                  rx="3"
-                  stroke="#111a25"
-                />
-                <path
-                  d="M-30 -10L-20 -18H0L7 -12V-6H-1V-10H-16L-24 -3Z M-30 10L-20 18H0L7 12V6H-1V10H-16L-24 3Z"
-                  fill="url(#amber)"
-                  stroke="#412d15"
-                  strokeWidth="1.5"
-                />
-                <rect
-                  x="-36"
-                  y="-17"
-                  width="12"
-                  height="34"
-                  fill="url(#bevel)"
-                  rx="2"
-                  stroke="#202931"
-                />
-                <circle r="4.8" fill="#f9b43a" stroke="#151e28" strokeWidth="1.6" />
-              </g>
-            )}
           </g>
         )
       })}
