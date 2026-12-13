@@ -36,6 +36,7 @@ function saved() {
 }
 interface Props {
   s: Scenario
+  recorded: Scenario
   m?: Motion
   load: (s: Scenario) => void
   reset: () => void
@@ -43,7 +44,7 @@ interface Props {
   light: boolean
   modified: boolean
 }
-export function Header({ s, m, load, reset, theme, light, modified }: Props) {
+export function Header({ s, recorded, m, load, reset, theme, light, modified }: Props) {
   const [panel, setPanel] = useState(''),
     [message, setMessage] = useState(''),
     [name, setName] = useState(''),
@@ -221,9 +222,18 @@ export function Header({ s, m, load, reset, theme, light, modified }: Props) {
                   download(
                     slug + '-trajectory.json',
                     JSON.stringify({
-                      version: 1,
-                      units: { t: 's', q: 'rad', v: 'rad/s', a: 'rad/s²', x: 'm', y: 'm', phi: 'rad' },
-                      scenario: s,
+                      version: recorded.version,
+                      units: {
+                        t: 's',
+                        q: 'rad',
+                        v: 'rad/s',
+                        a: 'rad/s²',
+                        x: 'm',
+                        y: 'm',
+                        phi: 'rad',
+                        ...(m.task ? { ball: 'm', gap: 'm', rotation: 'rad' } : {}),
+                      },
+                      scenario: recorded,
                       ...m,
                     }),
                     'application/json',
@@ -243,22 +253,28 @@ export function Header({ s, m, load, reset, theme, light, modified }: Props) {
                 and ten demonstrations. An asterisk marks edited inputs.
               </p>
               <p>
-                Use the joint sliders or drag the target. Apply IK jumps to a reachable goal. Plan path
-                checks the intervening motion and creates a new timeline. Change a planning input to
-                clear the old path.
+                In Pick and place, drag the baseball or edit X and Y to replan. Press Play to grasp it
+                and bring it home. Play again uses the released ball. Rewind reviews the recorded
+                motion. Reset restores the original example.
+              </p>
+              <p>
+                In point mode, use the joint sliders or drag the target. Apply IK jumps to a reachable
+                goal. Plan path checks the intervening motion and creates a new timeline. Change a
+                planning input to clear the old path.
               </p>
               <p>
                 Drag empty space to pan, scroll to zoom or use the view buttons. Add a shape from the
                 toolbar, then click to place it. Edit sizes or remove shapes under Obstacles.
               </p>
               <p>
-                The dashed line follows the tool along the joint-space path. Body details and the
-                gripper are illustrative. Select Collision geometry in the toolbar to inspect the exact
-                link capsules. Sampled workspaces ignore collisions.
+                The dashed path follows the grasp centre in Pick and place and the tip in point mode.
+                Pick and place checks the jaw capsules and ball. Bearing details are illustrative.
+                Select Collision geometry in the toolbar to inspect the exact link capsules. Sampled
+                workspaces ignore collisions.
               </p>
               <p>
-                Charts and exports describe kinematics only. No actuator, torque or load model is
-                included.
+                Charts and exports describe kinematics only. Jaw motion is prescribed. No contact force,
+                torque or load dynamics are simulated.
               </p>
             </>
           )}

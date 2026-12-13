@@ -1,7 +1,34 @@
-import { type World, mix, norm, valid } from './types'
+import { type Scenario, type Point, type Gripper, type World, mix, norm, valid } from './types'
 import { forward } from './kinematics'
 import { collision, edgeFree } from './geometry'
+import { centre } from './gripper'
+
+export const phases = ['Home', 'Approach', 'Grasp', 'Carry', 'Return', 'Release'] as const
+export type Phase = (typeof phases)[number] | 'Complete'
+export interface Handling {
+  ball: Point
+  gap: number
+  attached: boolean
+  state: 'Open' | 'Closing' | 'Grasped' | 'Carrying' | 'Releasing'
+  phase: Phase
+  rotation: number
+}
+interface Task {
+  tool: Gripper
+  initial: Point
+  graspPhi: number
+  released: Point
+}
+export const timing = {
+  approach: 0.04,
+  grasp: 0.4,
+  closed: 0.5,
+  carry: 0.54,
+  home: 0.88,
+  release: 0.92,
+}
 export interface Frame {
+  handling?: Handling
   t: number
   q: number[]
   v: number[]
@@ -11,6 +38,7 @@ export interface Frame {
   phi: number
 }
 export interface Motion {
+  task?: Task
   path: number[][]
   knots: number[]
   duration: number
@@ -32,7 +60,9 @@ export function evaluate(world: World, m: Omit<Motion, 'frames'>, t: number): Fr
   const v = p.map((z, j) => (b[j] - z) * ds),
     a = p.map((z, j) => (b[j] - z) * dds)
   const { x, y, phi } = forward(world.robot, q)
-  return { t, q, v, a, x, y, phi }
+  const frame: Frame = { t, q, v, a, x, y, phi }
+  if (m.task) frame.handling = handling(m.task, frame, t / duration)
+  return frame
 }
 export function trajectory(
   world: World,
@@ -56,9 +86,85 @@ export function trajectory(
   }
   const total = knots.at(-1)!
   for (let i = 1; i < knots.length; i++) knots[i] = duration * (knots[i] / total)
-  const spec = { path, duration, knots }
+  return sample(world, { path, duration, knots }, hz)
+}
+function sample(world: World, spec: Omit<Motion, 'frames'>, hz: number): Motion {
+  const { duration } = spec
   const frames: Frame[] = []
   for (let i = 0; i / hz < duration; i++) frames.push(evaluate(world, spec, i / hz))
   frames.push(evaluate(world, spec, duration))
   return { ...spec, frames }
+}
+
+export function retime(world: World, m: Motion, duration: number, hz: number) {
+  const knots = m.knots.map((t) => duration * (t / m.duration))
+  return sample(world, { path: m.path, knots, duration, task: m.task }, hz)
+}
+export function pickMotion(
+  s: Scenario,
+  approach: World,
+  carry: World,
+  out: number[][],
+  back: number[][],
+) {
+  const tool = s.manipulation!,
+    { duration, hz } = s
+  // trajectory checks every waypoint and continuous edge again in its own world.
+  const a = trajectory(approach, out, 1, 1, s.planner.resolution)
+  const b = trajectory(carry, back, 1, 1, s.planner.resolution)
+  const path = [s.start, ...a.path, ...b.path, s.start]
+  const knots = [
+    0,
+    ...a.knots.map((v) => timing.approach + (timing.grasp - timing.approach) * v),
+    ...b.knots.map((v) => timing.carry + (timing.home - timing.carry) * v),
+    1,
+  ].map((v) => v * duration)
+  const task: Task = {
+    tool,
+    initial: { x: s.target.x, y: s.target.y },
+    graspPhi: forward(s.robot, back[0]).phi,
+    released: centre(forward(s.robot, s.start), tool),
+  }
+  return sample(s, { path, knots, duration, task }, hz)
+}
+function handling(task: Task, pose: Frame, u: number): Handling {
+  const { tool, initial, graspPhi, released } = task
+  const { approach, grasp, closed, carry, home, release } = timing
+  const phase =
+    u < approach
+      ? 'Home'
+      : u < grasp
+        ? 'Approach'
+        : u < carry
+          ? 'Grasp'
+          : u < home
+            ? 'Carry'
+            : u < release
+              ? 'Return'
+              : u < 1
+                ? 'Release'
+                : 'Complete'
+  const attached = u >= closed && u < release
+  const state =
+    u < grasp || u >= 1
+      ? 'Open'
+      : u < closed
+        ? 'Closing'
+        : u < carry
+          ? 'Grasped'
+          : u < release
+            ? 'Carrying'
+            : 'Releasing'
+  const fraction =
+    u < grasp
+      ? 0
+      : u < closed
+        ? (u - grasp) / (closed - grasp)
+        : u < release
+          ? 1
+          : (1 - u) / (1 - release)
+  const f = fraction ** 3 * (10 + fraction * (-15 + 6 * fraction))
+  const gap = fraction === 1 ? tool.closedGap : tool.openGap + (tool.closedGap - tool.openGap) * f
+  const ball = attached ? centre(pose, tool) : u < closed ? initial : released
+  return { ball, gap, attached, state, phase, rotation: u < closed ? 0 : pose.phi - graspPhi }
 }

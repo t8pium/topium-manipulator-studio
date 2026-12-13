@@ -1,3 +1,45 @@
+# Validation report · v1.1.0 · 14 December 2026
+
+## Reproduction
+
+On Linux with Node 24.24.0, npm 11.21.3 and headless Chromium 143 supplied via `CHROMIUM_PATH`, a clean run of the following commands succeeded. The Pages workflow installs its own Playwright Chromium on GitHub runners.
+
+```sh
+npm ci
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm run portable
+npm run test:e2e
+npm run test:offline
+```
+
+| Check | Observed result |
+| --- | --- |
+| Vitest | 90 passed across six files. The v1 point fixture retains the original pose, 13-column CSV and malformed-input assertions. |
+| Playwright | 14 passed, including desktop 1440 × 900 and phone 390 × 844 negative-X drags and full playback. Tests read rendered SVG transforms, compare clearance to link capsules, measure finger gaps and check the fixed base, all three joint changes, attachment, release and repeat run. |
+| Standalone | With networking disabled, the default and negative-X tasks completed their checked events. Both the negative-X and legacy detour exports contained 361 data rows. No HTTP requests or browser errors were recorded. |
+| Screenshots | `npm run screenshots` captures the standalone app. [Home](screenshots/studio.png), [carrying at 4.0 s](screenshots/carry.png), [negative-X grasp at 3.1 s](screenshots/behind.png), [phone](screenshots/mobile.png), [detour](screenshots/planning.png) and [workspace](screenshots/workspace.png). |
+
+## Measured task results
+
+The six-second example uses 60 Hz, seed 47, link lengths (1.05, 0.95, 0.50) m, 0.14 m offset and home angles (69°, −86°, −43°). Each leg runs a separate collision check. The iteration count covers tree search on the returned legs. A direct validated edge needs zero search iterations.
+
+| Ball centre in metres | Grasp angles in degrees | Search iterations | Joint path length | Wrist position residual |
+| --- | --- | ---: | ---: | ---: |
+| (0.65, 2.21) | (105.460, −67.527, 35.678) | 0 | 3.436323 rad | 1.12 × 10⁻¹² m |
+| (−1.40, 1.30) | (89.962, 101.298, −54.138) | 2 | 7.059253 rad | 5.62 × 10⁻¹² m |
+
+Both tasks finished at the exact home joint vector with open fingers and a detached ball at (1.604775865, 0.148250070) m. The test suite inspects 1,001 times per task in addition to the planner's continuous checks. It also tests a blocked release, incidental finger contact, an obstruction strictly inside a jaw stroke, a folded arm colliding only with its payload, sub-resolution circle and rectangle crossings, unreachable headings, retiming, invalid input, stale worker cancellation and v2 persistence.
+
+The original IO assertions initially reported three differences because the default scene now returns home, version 2 is valid for manipulation and CSV adds six columns. The v1 fixture exercises the old contract explicitly. Separate v2 tests verify the task and all 19 columns. A folded-arm test was corrected to use (0°, 140°, 130°) so the ball intersects link 1 while the bare arm clears it.
+
+This evidence covers Chromium and emulated viewport sizes. No physical phone, force model, actuator or hardware safety testing is implied. Finite grasp searches can miss solutions. The history below records the original release and its earlier publication status.
+
+---
+
 # Validation report · 13 December 2026
 
 ## Scope and reproducibility

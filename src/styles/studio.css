@@ -1406,3 +1406,166 @@ dialog::backdrop {
     font-size: 9px;
   }
 }
+
+/* The inline tool camera shares its scale and jaw profile with the physics view. */
+.pick-panel section {
+  padding: 11px 0;
+}
+.pick-panel .pose .row {
+  height: 21px;
+}
+.pick-panel h3 {
+  margin-bottom: 6px;
+}
+.grasp-heading {
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.grasp-heading b {
+  color: var(--gold);
+  font-size: 14px;
+}
+.grip-readout {
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 8px;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.grip-readout > div {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  min-width: 0;
+}
+.grip-readout b {
+  color: var(--text);
+}
+.tool-detail {
+  width: 80px;
+  height: 80px;
+  flex: none;
+  overflow: hidden;
+}
+.joint-summary {
+  display: flex;
+  justify-content: space-between;
+  margin: 7px 0 0;
+}
+.joint-summary code {
+  font-size: 11px;
+  color: var(--gold);
+}
+.joint-summary code:nth-child(2) {
+  color: var(--aqua);
+}
+.joint-summary code:nth-child(3) {
+  color: var(--purple);
+}
+.timeline.picking {
+  grid-template-rows: 30px 39px minmax(0, 1fr) 50px;
+}
+.phases {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+  background: var(--well);
+}
+.phases button {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  background: none;
+  padding: 0;
+  color: var(--muted);
+  border: 0;
+  border-radius: 0;
+  border-right: 1px solid var(--line);
+}
+.phases button[aria-current='step'] {
+  background: color-mix(in srgb, var(--gold) 10%, transparent);
+  color: var(--gold);
+  box-shadow: inset 0 -2px var(--gold);
+}
+.phases button:hover {
+  color: var(--text);
+  background: var(--control);
+}
+@media (max-width: 760px) {
+  .timeline.picking {
+    grid-template-rows: 32px 69px minmax(0, 1fr) 53px;
+    height: 272px;
+  }
+  .phases button {
+    font-size: clamp(9px, 2.7vw, 12px);
+  }
+  .studio:has(.picking) .inspector {
+    order: 3;
+  }
+  .studio:has(.picking) .setup {
+    order: 4;
+  }
+}
+@media (max-height: 859px) and (min-width: 1001px) {
+  .pick-panel section {
+    padding: 7px 0;
+  }
+  .grip-readout {
+    margin-bottom: 7px;
+  }
+  .tool-detail {
+    width: 58px;
+    height: 58px;
+  }
+  .timeline.picking {
+    grid-template-rows: 26px 35px minmax(0, 1fr) 44px;
+  }
+}
+.path-key {
+  pointer-events: none;
+  position: absolute;
+  display: flex;
+  gap: 16px;
+  top: 70px;
+  left: 20px;
+  font: 11px var(--mono);
+}
+.path-key span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--gold);
+}
+.path-key span + span {
+  color: var(--aqua);
+}
+.path-key span:before {
+  content: '';
+  width: 22px;
+  border-top: 2px dashed currentColor;
+}
+.phone-grip {
+  display: none;
+  pointer-events: none;
+}
+@media (max-width: 1000px) {
+  .path-key {
+    display: none;
+  }
+  .phone-grip {
+    display: grid;
+    place-items: center;
+    bottom: 56px;
+    left: 10px;
+    font: 10px var(--mono);
+    color: var(--gold);
+    width: 68px;
+  }
+  .phone-grip .tool-detail {
+    width: 54px;
+    height: 54px;
+  }
+}

@@ -22,7 +22,9 @@ const file = html
 const notices = readFileSync('dist/THIRD-PARTY-NOTICES.txt', 'utf8')
   .replaceAll('&', '&amp;')
   .replaceAll('<', '&lt;')
-writeFileSync(
-  'TOPIUM-Manipulator-Studio.html',
-  file.replace('</body>', () => '<pre hidden id="third-party-notices">' + notices + '</pre></body>'),
+const portable = file.replace(
+  '</body>',
+  () => '<pre hidden id="third-party-notices">' + notices + '</pre></body>',
 )
+writeFileSync('TOPIUM-Manipulator-Studio.html', portable)
+writeFileSync('dist/TOPIUM-Manipulator-Studio.html', portable)

@@ -17,6 +17,9 @@ import { inWorld } from '../engine/scenarios'
 import { forward, workspace } from '../engine/kinematics'
 import { type Hit } from '../engine/geometry'
 import { type Result } from '../engine/run'
+import { timing, type Handling } from '../engine/trajectory'
+import { centre } from '../engine/gripper'
+import { Fingers, Baseball, ToolView } from './Gripper'
 import { Arm, Materials } from './Arm'
 import { type Patch } from './Setup'
 import { fmt } from './Controls'
@@ -31,6 +34,8 @@ interface View {
 interface Props {
   s: Scenario
   points: Point[]
+  hand?: Handling
+  phi: number
   edit: Patch
   hits: Hit[]
   tool: Tool
@@ -47,17 +52,21 @@ function frame(s: Scenario, w: number, h: number, path?: number[][]): View {
   const r = reach(s.robot)
   if (s.workspace) return { x: 0, y: 0, scale: Math.min(w - 55, h - 65) / (2 * r + 0.2) }
   const pts = [...forward(s.robot, s.start).points, s.target]
+  if (s.manipulation) {
+    pts.push({ x: -1.55, y: 1.75 }, centre(forward(s.robot, s.start), s.manipulation))
+  }
   if (path)
     for (const [i, q] of path.entries()) {
       if (i === 0) continue
       const a = path[i - 1]
-      for (let j = 1; j <= 10; j++)
-        pts.push(
-          ...forward(
-            s.robot,
-            q.map((v, k) => a[k] + ((v - a[k]) * j) / 10),
-          ).points,
+      for (let j = 1; j <= 10; j++) {
+        const pose = forward(
+          s.robot,
+          q.map((v, k) => a[k] + ((v - a[k]) * j) / 10),
         )
+        pts.push(...pose.points)
+        if (s.manipulation) pts.push(centre(pose, s.manipulation))
+      }
     }
   for (const ob of s.obstacles) {
     const a = ob.shape === 'box' ? ob.width / 2 : ob.radius,
@@ -96,6 +105,8 @@ function spacing(s: number) {
 export function Canvas({
   s,
   points,
+  hand,
+  phi,
   edit,
   hits,
   tool,
@@ -162,22 +173,24 @@ export function Canvas({
   )
   const route = useMemo(() => {
     const m = result?.motion
-    if (!m) return ''
+    if (!m) return []
     // Plot the continuous tip trace independently of the export sampling frequency.
-    const pts: Point[] = []
+    const pts: Point[][] = [[], []]
     for (let i = 1; i < m.path.length; i++) {
       const a = m.path[i - 1],
         b = m.path[i]
       const count = Math.max(4, Math.ceil(Math.hypot(...b.map((v, j) => v - a[j])) * 65))
-      for (let j = 0; j <= count; j++)
-        pts.push(
-          forward(
-            s.robot,
-            a.map((v, l) => v + ((b[l] - v) * j) / count),
-          ),
+      for (let j = 0; j <= count; j++) {
+        const pose = forward(
+          s.robot,
+          a.map((v, l) => v + ((b[l] - v) * j) / count),
         )
+        pts[m.task && m.knots[i - 1] >= m.duration * timing.carry ? 1 : 0].push(
+          m.task ? centre(pose, m.task.tool) : pose,
+        )
+      }
     }
-    return pts.map((p) => p.x + ',' + p.y).join(' ')
+    return pts.filter((line) => line.length).map((line) => line.map((p) => p.x + ',' + p.y).join(' '))
   }, [result, s.robot])
   function zoom(factor: number, px = w / 2, py = h / 2) {
     const scale = clamp(k * factor, 2, 4000)
@@ -197,7 +210,10 @@ export function Canvas({
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
   })
-  const target = screen(s.target)
+  const ball = hand?.ball ?? s.target
+  const target = screen(ball)
+  const tip = screen(points.at(-1)!)
+  const toolSpec = s.manipulation
   const loc = (e: React.PointerEvent) => {
     const rect = ref.current!.getBoundingClientRect()
     return { x: e.clientX - rect.left, y: e.clientY - rect.top }
@@ -233,7 +249,7 @@ export function Canvas({
       id: e.pointerId,
       index,
       from,
-      origin: kind === 'obstacle' ? s.obstacles[index] : tool === 'target' ? p : s.target,
+      origin: kind === 'obstacle' ? s.obstacles[index] : tool === 'target' ? p : ball,
       view: camera,
     }
     ref.current!.setPointerCapture(e.pointerId)
@@ -267,7 +283,7 @@ export function Canvas({
   const tools = [
     ['select', 'Select / drag', MousePointer2],
     ['pan', 'Pan', Hand],
-    ['target', 'Place target', Crosshair],
+    ['target', s.manipulation ? 'Place baseball' : 'Place target', Crosshair],
     ['circle', 'Place circle', Circle],
     ['box', 'Place rectangle', Square],
   ] as const
@@ -337,15 +353,16 @@ export function Canvas({
               strokeLinecap="round"
             />
           )}
-          {route && (
+          {route.map((line, i) => (
             <polyline
-              points={route}
-              stroke="var(--gold)"
+              key={i}
+              points={line}
+              stroke={i ? 'var(--aqua)' : 'var(--gold)'}
               fill="none"
               strokeWidth={2 / k}
               strokeDasharray={6 / k + ' ' + 5 / k}
             />
-          )}
+          ))}
         </g>
         {s.obstacles.map((o, i) => (
           <g
@@ -414,38 +431,102 @@ export function Canvas({
             <circle cx={X(points.at(-1)!.x)} cy={Y(points.at(-1)!.y)} r="4" fill="var(--gold)" />
           </g>
         ) : (
-          <Arm points={points.map(screen)} gauge={Math.min(42, s.thickness * k)} hits={hits} />
+          <Arm
+            parallel={!!toolSpec}
+            points={points.map(screen)}
+            gauge={Math.min(42, s.thickness * k)}
+            hits={hits}
+          />
         )}
-        <g
-          data-kind="target"
-          data-testid="target"
-          transform={'translate(' + target.x + ' ' + target.y + ')'}
-          stroke={goal ? 'var(--gold)' : 'var(--danger)'}
-          fill="none"
-        >
-          <circle r="23" stroke="none" fill="transparent" />
-          <circle r="17" strokeWidth="1" opacity=".5" />
-          <circle r="11" strokeWidth="1.7" />
-          <path d="M-22 0H-6 M6 0H22 M0 -22V-6 M0 6V22" strokeWidth="1.6" />
-          <circle r="2.6" fill={goal ? 'var(--gold)' : 'var(--danger)'} />
-          {s.target.phi !== undefined && (
-            <path
-              transform={'rotate(' + -deg(s.target.phi) + ')'}
-              d="M18 0H33L28 -4M33 0L28 4"
-              strokeWidth="1.5"
-            />
-          )}
-          <text
-            textAnchor="middle"
-            y="-30"
-            stroke="none"
-            fill={goal ? 'var(--gold)' : 'var(--danger)'}
-            fontSize="12"
+        {toolSpec && (
+          <g
+            data-testid="gripper"
+            transform={
+              'translate(' + tip.x + ' ' + tip.y + ') rotate(' + -deg(phi) + ') scale(' + k + ')'
+            }
           >
-            Target
-          </text>
-        </g>
+            <Fingers
+              tool={toolSpec}
+              gap={hand?.gap ?? toolSpec.openGap}
+              hot={hits.some((h) => h.body === 'Gripper')}
+            />
+          </g>
+        )}
+        {toolSpec ? (
+          <g
+            data-kind="target"
+            data-testid="target"
+            transform={'translate(' + target.x + ' ' + target.y + ')'}
+            aria-label="Baseball"
+            role="img"
+          >
+            <g
+              data-testid="baseball"
+              data-x={ball.x}
+              data-y={ball.y}
+              data-radius={toolSpec.radius}
+              data-holding={String(hand?.attached ?? false)}
+            >
+              <Baseball r={toolSpec.radius * k} rotation={hand?.rotation} />
+              {!hand?.attached && !playing && (
+                <g pointerEvents="none">
+                  <circle
+                    r={toolSpec.radius * k + 6}
+                    stroke={goal ? 'var(--gold)' : 'var(--danger)'}
+                    strokeDasharray="3 3"
+                    fill="none"
+                  />
+                  <text
+                    textAnchor="middle"
+                    y={-toolSpec.radius * k - 15}
+                    fontSize="11"
+                    fill="var(--gold)"
+                  >
+                    {hand?.phase === 'Complete' ? 'Released' : 'Drag baseball'}
+                  </text>
+                </g>
+              )}
+              <circle r={Math.max(22, toolSpec.radius * k)} fill="transparent" />
+            </g>
+          </g>
+        ) : (
+          <g
+            data-kind="target"
+            data-testid="target"
+            transform={'translate(' + target.x + ' ' + target.y + ')'}
+            stroke={goal ? 'var(--gold)' : 'var(--danger)'}
+            fill="none"
+          >
+            <circle r="23" stroke="none" fill="transparent" />
+            <circle r="17" strokeWidth="1" opacity=".5" />
+            <circle r="11" strokeWidth="1.7" />
+            <path d="M-22 0H-6 M6 0H22 M0 -22V-6 M0 6V22" strokeWidth="1.6" />
+            <circle r="2.6" fill={goal ? 'var(--gold)' : 'var(--danger)'} />
+            {s.target.phi !== undefined && (
+              <path
+                transform={'rotate(' + -deg(s.target.phi) + ')'}
+                d="M18 0H33L28 -4M33 0L28 4"
+                strokeWidth="1.5"
+              />
+            )}
+            <text
+              textAnchor="middle"
+              y="-30"
+              stroke="none"
+              fill={goal ? 'var(--gold)' : 'var(--danger)'}
+              fontSize="12"
+            >
+              Target
+            </text>
+          </g>
+        )}
       </svg>
+      {toolSpec && hand && hand.phase !== 'Home' && (
+        <div className="phone-grip floating">
+          <ToolView tool={toolSpec} hand={hand} pose={{ ...points.at(-1)!, phi }} ball={ball} />
+          <span>{hand.state}</span>
+        </div>
+      )}
       <div className="toolbar floating">
         {tools.map(([key, label, Icon]) => (
           <button
@@ -482,6 +563,12 @@ export function Canvas({
           <Undo2 />
           Place {tool === 'box' ? 'rectangle' : tool} · Esc to cancel
         </button>
+      )}
+      {toolSpec && hand && (
+        <div className="path-key">
+          <span>Approach</span>
+          <span>Carry</span>
+        </div>
       )}
       <div className="axis-key">
         {s.workspace ? (

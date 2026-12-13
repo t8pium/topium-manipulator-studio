@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 · 14 December 2026
+
+- Replaced the opening point move with a draggable baseball, full-pose 3R grasp, parallel jaw actuation and a loaded return to the original joint vector.
+- Added swept checks for the ball and tool, separate approach and carry plans, phase seeking, a gripper close-up and persistent release coordinates.
+- Added scenario v2, task CSV fields, six genuine captures, regression coverage and pull request validation. V1 imports retain their original point semantics. The current standalone file ships in the Pages bundle.
+
 ## 1.0.0 · 13 December 2026
 
 First public release.

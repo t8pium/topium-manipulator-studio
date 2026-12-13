@@ -12,6 +12,9 @@ import {
 } from 'lucide-react'
 import { type Scenario, deg, rad, wrap, valid, distance } from '../engine/types'
 import { type solve } from '../engine/scenarios'
+import { type Handling } from '../engine/trajectory'
+import { payload, centre } from '../engine/gripper'
+import { ToolView } from './Gripper'
 import { type Result } from '../engine/run'
 import { type forward, nearSingular } from '../engine/kinematics'
 import { collision, type Hit } from '../engine/geometry'
@@ -26,6 +29,16 @@ export const statusText = {
   validation: 'Edge validation failed',
 }
 export function hitLabel(h: Hit) {
+  if (h.body)
+    return (
+      h.body +
+      ' · ' +
+      (h.obstacle !== undefined
+        ? 'Obstacle ' + (h.obstacle + 1)
+        : h.link >= 0
+          ? 'Link ' + (h.link + 1)
+          : 'Baseball')
+    )
   return (
     'Link ' +
     (h.link + 1) +
@@ -35,6 +48,7 @@ export function hitLabel(h: Hit) {
 }
 interface Props {
   s: Scenario
+  hand?: Handling
   pose: ReturnType<typeof forward>
   q: number[]
   hits: Hit[]
@@ -46,15 +60,30 @@ interface Props {
   settings: string
   show: (name: string) => void
 }
-export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, settings, show }: Props) {
+export function Inspector({
+  s,
+  pose,
+  hand,
+  q,
+  hits,
+  edit,
+  ik,
+  result,
+  plan,
+  busy,
+  settings,
+  show,
+}: Props) {
   const { robot, target, solver, planner } = s
   const [expanded, setExpanded] = useState(false)
   const three = robot.length === 3
   const goal = ik.chosen
-  const blocked = goal && collision(s, goal.q).hits.length > 0
+  const tool = s.manipulation,
+    ball = hand?.ball ?? target
+  const blocked = goal && collision(tool ? { ...s, payload: payload(s) } : s, goal.q).hits.length > 0
   const atLimit = q.some((v, i) => Math.min(v - robot[i].min, robot[i].max - v) < 1e-6)
-  const singular = nearSingular(robot, q, target.phi !== undefined)
-  const error = distance(pose, target)
+  const singular = nearSingular(robot, q, !!tool || target.phi !== undefined)
+  const error = tool ? distance(centre(pose, tool), ball) : distance(pose, target)
   const poseOk = valid(robot, q) && !hits.length
   const diag = goal ?? ik.best
   function param(
@@ -98,9 +127,31 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
           <Info />
         </button>
       </div>
-      <div className="inspection">
+      <div className={tool ? 'inspection pick-panel' : 'inspection'}>
         <section>
-          <h3>End effector</h3>
+          {tool && (
+            <>
+              <div className="row grasp-heading">
+                <b data-testid="phase">{hand?.phase ?? 'Home'}</b>
+                <span data-testid="attachment" className={'push ' + (hand?.attached ? 'good' : '')}>
+                  {hand?.attached ? 'Attached' : 'Detached'}
+                </span>
+              </div>
+              <div className="row grip-readout">
+                <ToolView tool={tool} hand={hand} pose={pose} ball={ball} />
+                <div>
+                  <div>
+                    Gripper <b data-testid="jaw-state">{hand?.state ?? 'Open'}</b>
+                  </div>
+                  <code data-testid="gap">{fmt((hand?.gap ?? tool.openGap) * 1000, 1)} mm gap</code>
+                  <span className={hits.length ? 'bad' : 'good'}>
+                    {hits.length ? hitLabel(hits[0]) : 'Collision-free'}
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
+          <h3>{tool ? 'Wrist pose' : 'End effector'}</h3>
           <div className="pose">
             {(['x', 'y', 'phi'] as const).map((key, i) => (
               <div className="row" key={key}>
@@ -113,27 +164,46 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
               </div>
             ))}
           </div>
+          {tool && (
+            <div className="joint-summary">
+              {q.map((v, i) => (
+                <code key={i}>
+                  J{i + 1} {fmt(deg(v), 1)}°
+                </code>
+              ))}
+            </div>
+          )}
         </section>
         <section className="target">
           <h3>
             <Crosshair />
-            Target pose
-            <button
-              className="icon push"
-              aria-label="Target current pose"
-              title="Use current pose as target"
-              onClick={() =>
-                edit({
-                  target: {
-                    x: pose.x,
-                    y: pose.y,
-                    phi: target.phi === undefined ? undefined : wrap(pose.phi),
-                  },
-                })
-              }
-            >
-              <LocateFixed />
-            </button>
+            {tool ? 'Baseball · Ø 73.2 mm' : 'Target pose'}
+            {tool ? (
+              <button
+                className="icon push"
+                aria-label="Gripper settings"
+                onClick={() => show('Gripper settings')}
+              >
+                <Settings2 />
+              </button>
+            ) : (
+              <button
+                className="icon push"
+                aria-label="Target current pose"
+                title="Use current pose as target"
+                onClick={() =>
+                  edit({
+                    target: {
+                      x: pose.x,
+                      y: pose.y,
+                      phi: target.phi === undefined ? undefined : wrap(pose.phi),
+                    },
+                  })
+                }
+              >
+                <LocateFixed />
+              </button>
+            )}
           </h3>
           <div className="target-grid">
             {(['x', 'y'] as const).map((k) => (
@@ -144,9 +214,9 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
                   min={-20}
                   max={20}
                   unit="m"
-                  value={target[k]}
+                  value={ball[k]}
                   precision={3}
-                  onChange={(v) => edit({ target: { ...target, [k]: v } })}
+                  onChange={(v) => edit({ target: { ...target, x: ball.x, y: ball.y, [k]: v } })}
                 />
               </div>
             ))}
@@ -160,11 +230,22 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
                 aria-checked={target.phi !== undefined}
                 onClick={() =>
                   edit({
-                    target: { ...target, phi: target.phi === undefined ? wrap(pose.phi) : undefined },
+                    target: {
+                      ...target,
+                      phi:
+                        target.phi === undefined
+                          ? wrap(tool && goal ? goal.q.reduce((a, b) => a + b, 0) : pose.phi)
+                          : undefined,
+                    },
                   })
                 }
               />
-              Heading
+              {tool ? 'Set heading' : 'Heading'}
+              {tool && target.phi === undefined && (
+                <code className="push">
+                  Auto {goal ? fmt(deg(wrap(goal.q.reduce((a, b) => a + b, 0))), 1) + '°' : '—'}
+                </code>
+              )}
               {target.phi !== undefined && (
                 <div className="push">
                   <Field
@@ -220,14 +301,17 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
             </p>
           )}
           <div className="row">
-            Target distance<code className="push">{fmt(error, 4)} m</code>
+            {tool ? 'Grasp distance' : 'Target distance'}
+            <code className="push">{fmt(error, 4)} m</code>
           </div>
-          <div className="row">
-            Collision
-            <span className={'push ' + (hits.length ? 'bad' : 'good')}>
-              {hits.length ? hitLabel(hits[0]) : 'Clear'}
-            </span>
-          </div>
+          {!tool && (
+            <div className="row">
+              Collision
+              <span className={'push ' + (hits.length ? 'bad' : 'good')}>
+                {hits.length ? hitLabel(hits[0]) : 'Clear'}
+              </span>
+            </div>
+          )}
           <div className="row">
             Joint limits
             <span className={'push ' + (atLimit ? 'warn' : 'good')}>
@@ -250,7 +334,9 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
           {expanded && diag && (
             <div className="details">
               {goal ? 'Goal' : 'Best attempt'} · {diag.q.map((v) => fmt(deg(v), 2) + '°').join(' / ')}
-              {target.phi !== undefined && <p>Heading residual {fmt(deg(diag.angleError), 5)}°</p>}
+              {(tool || target.phi !== undefined) && (
+                <p>Heading residual {fmt(deg(diag.angleError), 5)}°</p>
+              )}
             </div>
           )}
         </section>
@@ -262,14 +348,21 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
           </p>
         )}
         <div className="row">
-          <button
-            title="Apply the IK solution without planning"
-            onClick={() => goal && edit({ start: goal.q })}
-            disabled={!goal || blocked}
-          >
-            Apply IK
-            <ArrowRight />
-          </button>
+          {tool ? (
+            <button onClick={() => show('Gripper settings')}>
+              Gripper
+              <Settings2 />
+            </button>
+          ) : (
+            <button
+              title="Apply the IK solution without planning"
+              onClick={() => goal && edit({ start: goal.q })}
+              disabled={!goal || blocked}
+            >
+              Apply IK
+              <ArrowRight />
+            </button>
+          )}
           <button className="primary" onClick={plan} disabled={!goal && !busy}>
             <Route />
             {busy ? 'Cancel' : 'Plan path'}
@@ -285,7 +378,36 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
       </div>
       {settings && (
         <Modal title={settings} close={() => show('')}>
-          {settings === 'Diagnostics' ? (
+          {settings === 'Gripper settings' && tool ? (
+            <>
+              <p>
+                The fingers close to the baseball diameter of 73.2 mm. The tool offset measures from the
+                wrist to the centre between the jaws.
+              </p>
+              {param(
+                'Tool offset',
+                tool.offset,
+                0.11,
+                0.3,
+                (offset) => edit({ manipulation: { ...tool, offset } }),
+                3,
+                'm',
+              )}
+              {param(
+                'Open jaw gap',
+                tool.openGap,
+                0.09,
+                0.24,
+                (openGap) => edit({ manipulation: { ...tool, openGap } }),
+                3,
+                'm',
+              )}
+              <p>
+                Closing and opening happen at rest. A rigid attachment carries the ball until release.
+                Drag the ball to start from another location.
+              </p>
+            </>
+          ) : settings === 'Diagnostics' ? (
             <>
               <h3>Current configuration</h3>
               <p>
@@ -299,8 +421,8 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
                 </div>
               ))}
               <p>
-                Tip distance to target {fmt(error, 6)} m. The solver residual measures the candidate
-                goal separately.
+                {tool ? 'Grasp centre to ball' : 'Tip distance to target'} {fmt(error, 6)} m. The solver
+                residual measures the candidate goal separately.
               </p>
               <h3>IK result</h3>
               <p>
@@ -311,7 +433,7 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
                   {ik.ok ? 'Solution' : 'Best attempt'} · {diag.q.map((v) => fmt(v, 5)).join(', ')} rad
                   <br />
                   Position error {diag.error.toExponential(4)} m<br />
-                  {three && target.phi !== undefined
+                  {three && (tool || target.phi !== undefined)
                     ? 'Heading error ' + diag.angleError.toExponential(4) + ' rad'
                     : ''}
                 </p>
@@ -362,6 +484,13 @@ export function Inspector({ s, pose, q, hits, edit, ik, result, plan, busy, sett
           ) : (
             <>
               <h3>RRT-Connect</h3>
+              {tool && (
+                <p>
+                  Approach checks the stationary ball. Carry checks the attached ball. Both legs and
+                  both jaw strokes must pass.{' '}
+                  {result && !result.plan.validated ? 'Stopped at ' + result.stage + '.' : ''}
+                </p>
+              )}
               {result && (
                 <div className="summary">
                   {statusText[result.plan.status]} · {result.plan.iterations} iterations ·{' '}

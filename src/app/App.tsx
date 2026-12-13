@@ -7,14 +7,15 @@ import { Canvas, type Tool } from '../components/Canvas'
 import { examples, solve } from '../engine/scenarios'
 import { type Scenario } from '../engine/types'
 import { forward } from '../engine/kinematics'
+import { payload } from '../engine/gripper'
 import { collision } from '../engine/geometry'
-import { evaluate, trajectory } from '../engine/trajectory'
+import { evaluate, retime, timing } from '../engine/trajectory'
 import { run, type Result } from '../engine/run'
 import PlannerWorker from './plan.worker?worker&inline'
 const initial = examples[0]
 
 export function App() {
-  const [s, setScene] = useState(initial),
+  const [scene, setScene] = useState(initial),
     [source, setSource] = useState(initial)
   const [result, setResult] = useState<Result | undefined>(() => run(initial, solve(initial).chosen.q))
   const [t, setTime] = useState(0),
@@ -28,24 +29,51 @@ export function App() {
     [settings, show] = useState(''),
     [light, setLight] = useState(false)
   const worker = useRef<Worker | null>(null)
-  const ik = useMemo(() => solve(s), [s])
   const m = result?.motion
-  const current = m ? evaluate(s, m, t) : undefined
+  const current = m ? evaluate(scene, m, t) : undefined
+  const hand = current?.handling
+  // The original recording is immutable for scrubbing. All subsequent edits,
+  // scenario saves and runs use the released position, including a second Play.
+  const released = m?.task && t >= timing.release * m.duration ? m.task.released : undefined
+  const s = useMemo(() => (released ? { ...scene, target: { ...released } } : scene), [scene, released])
+  const ik = useMemo(() => solve(s), [s])
   const q = current?.q ?? s.start
   const pose = forward(s.robot, q)
-  const hits = collision(s, q).hits
+  const hits = collision(
+    s.manipulation
+      ? {
+          ...s,
+          payload: payload(
+            s,
+            hand?.attached,
+            hand?.gap,
+            hand?.ball,
+            hand?.state === 'Closing' || hand?.state === 'Releasing',
+          ),
+        }
+      : s,
+    q,
+  ).hits
+  const pending = useRef<number | undefined>(undefined)
   const seek = (time: number) => {
     play(false)
     setTime(time)
   }
   const resetView = () => frame((v) => v + 1)
   const stop = () => {
+    window.clearTimeout(pending.current)
     worker.current?.terminate()
     worker.current = null
     setBusy(false)
     setError('')
   }
-  useEffect(() => () => worker.current?.terminate(), [])
+  useEffect(
+    () => () => {
+      window.clearTimeout(pending.current)
+      worker.current?.terminate()
+    },
+    [],
+  )
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') choose('select')
@@ -92,8 +120,13 @@ export function App() {
       stop()
       return
     }
-    if (!ik.chosen) return
+    compute(s)
+  }
+  function compute(input: Scenario, resume = false) {
     stop()
+    const goal = solve(input).chosen
+    if (!goal) return
+    setScene(input)
     seek(0)
     setResult(undefined)
     setBusy(true)
@@ -109,12 +142,14 @@ export function App() {
         if (e.data) {
           stop()
           setResult(e.data)
+          if (e.data.motion && input.manipulation) resetView()
+          if (resume && e.data.motion) play(true)
         } else fail()
       }
       w.onerror = () => {
         if (worker.current === w) fail()
       }
-      w.postMessage({ scenario: s, goal: ik.chosen.q })
+      w.postMessage({ scenario: input, goal: goal.q })
     } catch {
       fail()
     }
@@ -123,7 +158,11 @@ export function App() {
     stop()
     seek(0)
     setResult(undefined)
-    setScene((old) => ({ ...old, ...patch }))
+    const next = { ...s, ...patch }
+    setScene(next)
+    if (next.manipulation && patch.target && !patch.robot) {
+      pending.current = window.setTimeout(() => compute(next), 240)
+    }
     if (patch.robot && patch.robot.length !== s.robot.length) resetView()
   }
   const display: Patch = (patch) => {
@@ -131,14 +170,14 @@ export function App() {
     if (patch.workspace !== undefined) resetView()
   }
   const adjust: Patch = (patch) => {
-    const next = { ...s, ...patch }
+    const next = { ...scene, ...patch }
     stop()
-    seek(0)
+    seek((t / s.duration) * next.duration)
     setScene(next)
     if (result && m)
       setResult({
         ...result,
-        motion: trajectory(next, m.path, next.duration, next.hz, next.planner.resolution),
+        motion: retime(next, m, next.duration, next.hz),
       })
   }
   function load(next: Scenario) {
@@ -159,6 +198,7 @@ export function App() {
       <Header
         s={s}
         m={m}
+        recorded={scene}
         load={load}
         reset={() => load(source)}
         theme={() => setLight(!light)}
@@ -170,6 +210,8 @@ export function App() {
         <Canvas
           s={s}
           points={pose.points}
+          hand={hand}
+          phi={pose.phi}
           edit={edit}
           hits={hits}
           tool={tool}
@@ -185,6 +227,7 @@ export function App() {
         <Inspector
           s={s}
           pose={pose}
+          hand={hand}
           q={q}
           hits={hits}
           edit={edit}
@@ -204,6 +247,10 @@ export function App() {
         seek={seek}
         playing={playing}
         toggle={() => {
+          if (t >= s.duration && s.manipulation) {
+            compute(s, true)
+            return
+          }
           if (t >= s.duration) setTime(0)
           play(!playing)
         }}
