@@ -1,5 +1,7 @@
 # TOPIUM Manipulator Studio
 
+[**Live Demo**](https://t8pium.github.io/topium-manipulator-studio/) · [Repository](https://github.com/t8pium/topium-manipulator-studio) · [Case study](https://t8pium.github.io/projects/manipulator-studio/) · [GitHub Actions](https://github.com/t8pium/topium-manipulator-studio/actions)
+
 *An Interactive Robotic Manipulator Simulation, Kinematics and Motion-Planning Workbench.*
 
 Build a two- or three-joint planar arm, choose a tool target and see what happens between the two poses. The engineering question behind the workbench is simple. Can the arm reach that target **and travel there without hitting anything**? A closed-form or numerical inverse solver answers the first question. A separate motion planner, collision checker and trajectory generator answer the second.
@@ -17,7 +19,7 @@ Build a two- or three-joint planar arm, choose a tool target and see what happen
 
 ## Run locally
 
-For the bundled offline edition, open `TOPIUM-Manipulator-Studio.html` directly in a browser. The portable build embeds the scripts, styles, worker and fonts. JSON files are the most portable way to keep work between browsers.
+For offline use, download the [standalone HTML](demo/index.html) with GitHub’s **Download raw file** button and open it in a browser. The portable build embeds the scripts, styles, worker and fonts. JSON files are the most portable way to keep work between browsers.
 
 For source development use Node.js 24 and npm. From the directory containing `package.json` run
 
@@ -83,15 +85,14 @@ React and strict TypeScript run on Vite. Custom SVG renders both scene and plots
 - Velocities and accelerations are analytical with rest stops at waypoints. Sampling can miss extrema. No speed or acceleration limits are enforced.
 - Saved copies are scoped to the current browser and origin. Storage policies for local files vary. Keep exported JSON for portability.
 
-## GitHub Pages after review
+## GitHub Pages
 
-The intended repository name is `topium-manipulator-studio`. The Vite base is `/topium-manipulator-studio/`. If renamed, update it in `vite.config.ts`, the Playwright configuration, asset assertion, portable bundler and documentation.
+[Open the published simulator](https://t8pium.github.io/topium-manipulator-studio/). The repository uses **Settings → Pages → GitHub Actions**. The Vite base is `/topium-manipulator-studio/`.
 
-1. After approval for publication, create the matching repository and add the project files on `main`. If using the source ZIP, extract it and work from the folder containing this README. The ZIP omits Git metadata and generated builds.
-2. In the repository, open **Settings → Pages** and choose **GitHub Actions** as the source.
-3. Run **Verify and deploy Pages** from Actions on `main`, or push a subsequent change to `main`. The workflow installs locked dependencies, lints, runs unit and browser tests, and uploads `dist/`. A separate job deploys the checked artifact to the `github-pages` environment.
-4. Check the deployment URL returned by Actions and run the opening example there. No live address is assumed.
+The [initial production run](https://github.com/t8pium/topium-manipulator-studio/actions/runs/49147162969) passed 64 Vitest cases and 10 Chromium tests before deploying the static bundle. Public verification included the 2R obstacle detour, animation, an unreachable target, workspace sampling and 3R heading control. The [original validation report](docs/VALIDATION.md) records the earlier local review.
 
-The workflow follows the [Vite Pages guide](https://vite.dev/guide/static-deploy.html#github-pages) and [GitHub custom workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages). This is a local release. No remote was created or deployed.
+To redeploy, merge a verified change into `main` or run **Verify and deploy Pages** on `main` from [Actions](https://github.com/t8pium/topium-manipulator-studio/actions). The build job installs locked dependencies on Node 24, runs lint, tests and type checking, builds the site, exercises the production preview and uploads `dist/`. Only the deployment job has Pages write and OIDC permissions.
 
-See [third-party notices](public/THIRD-PARTY-NOTICES.txt) for bundled libraries and fonts. The project owner can choose a distribution license before publication.
+If the repository name changes, update the subpath in Vite, Playwright, the asset assertion, the portable bundler and the published links.
+
+[GitHub Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) · [Vite static hosting guide](https://vite.dev/guide/static-deploy.html#github-pages) · [Third-party notices](public/THIRD-PARTY-NOTICES.txt)
