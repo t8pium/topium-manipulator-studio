@@ -35,6 +35,40 @@ try {
   }
   await expect(page.locator('.canvas-status')).toHaveText('Path validated')
   await snap('studio')
+  const scrub = async (t) => {
+    await page.getByLabel('Simulation time').fill(String(t))
+    await expect(page.getByLabel('Simulation time')).toHaveValue(String(t))
+  }
+  await scrub(4)
+  await expect(page.getByTestId('jaw-state')).toHaveText('Carrying')
+  await expect(page.getByTestId('attachment')).toHaveText('Attached')
+  await snap('carry')
+  await scrub(6)
+  await expect(page.getByTestId('attachment')).toHaveText('Detached')
+  await expect(page.getByLabel('Joint 3 angle')).toHaveValue('-43.0')
+  await page.getByLabel('Reset scenario').click()
+  for (const [name, value] of [
+    ['Target X', '-1.4'],
+    ['Target Y', '1.3'],
+  ]) {
+    await page.getByLabel(name).fill(value)
+    await page.getByLabel(name).press('Enter')
+  }
+  await expect(page.locator('.canvas-status')).toHaveText('Path validated')
+  await scrub(3.1)
+  await expect(page.getByTestId('jaw-state')).toHaveText('Grasped')
+  await snap('behind')
+  await page.getByLabel('Export', { exact: true }).click()
+  const picked = page.waitForEvent('download')
+  await page.getByText('Trajectory CSV', { exact: true }).click()
+  const pickCSV = await readFile(await (await picked).path(), 'utf8')
+  expect(pickCSV.split('\n')).toHaveLength(362)
+  expect(pickCSV).toContain('1,Carrying,Carry')
+  expect(pickCSV.trim().endsWith('0,Open,Complete')).toBe(true)
+  await page.keyboard.press('Escape')
+  console.log(
+    'Baseball pickup, attachment, return and release verified. Negative X CSV has 361 samples.',
+  )
   await scene('Obstacle avoidance')
   await page.getByText('Plan path', { exact: true }).click()
   await expect(page.locator('.canvas-status')).toHaveText('Path validated')
@@ -62,6 +96,7 @@ try {
   await scene('Pick and place')
   await page.getByRole('button', { name: 'Velocity', exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
+  await scrub(4)
   await snap('mobile', true)
   expect(log).toEqual([])
   console.log('Offline check passed. 361 CSV samples, no HTTP requests or browser errors.')

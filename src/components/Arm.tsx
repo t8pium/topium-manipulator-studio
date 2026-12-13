@@ -5,6 +5,11 @@ import { colors } from './Controls'
 export function Materials() {
   return (
     <defs>
+      <radialGradient id="leather" cx=".36" cy=".27" r=".77">
+        <stop stopColor="#fff" />
+        <stop offset=".68" stopColor="#f8f3e7" />
+        <stop offset="1" stopColor="#b5b2ac" />
+      </radialGradient>
       <linearGradient id="machined" x1="0" y1="0" x2="0" y2="1">
         <stop stopColor="#fcfdff" />
         <stop offset=".075" stopColor="#c0cbd9" />
@@ -82,12 +87,22 @@ function Bearing({ p, r, i, hit }: { p: Point; r: number; i: number; hit: boolea
     </g>
   )
 }
-export function Arm({ points, hits, gauge }: { points: Point[]; hits: Hit[]; gauge: number }) {
+export function Arm({
+  points,
+  hits,
+  gauge,
+  parallel,
+}: {
+  parallel?: boolean
+  points: Point[]
+  hits: Hit[]
+  gauge: number
+}) {
   const base = points[0],
-    size = Math.max(10, gauge * 0.5)
+    size = parallel ? Math.max(4, gauge * 0.5) : Math.max(10, gauge * 0.5)
   const joints = points.slice(0, -1)
   const hot = (i: number) => hits.some((h) => h.link === i || h.other === i)
-  const firstR = size + 14
+  const firstR = parallel ? Math.min(size + 13, Math.max(10, gauge * 1.45)) : size + 14
   return (
     <g pointerEvents="none" className="arm">
       <g transform={'translate(' + base.x + ' ' + base.y + ') scale(' + firstR / 30 + ')'}>
@@ -103,9 +118,10 @@ export function Arm({ points, hits, gauge }: { points: Point[]; hits: Hit[]; gau
         const end = points[i + 1],
           len = distance(p, end),
           theta = deg(Math.atan2(end.y - p.y, end.x - p.x))
-        const b = size + 4 - i * 1.5
         const last = i === joints.length - 1
-        const body = last ? Math.max(0, len - 32) : len
+        const b = last && parallel ? Math.min(size, gauge / 2) : size + 4 - i * 1.5
+
+        const body = last && !parallel ? Math.max(0, len - 32) : len
         return (
           <g key={i} transform={'translate(' + p.x + ' ' + p.y + ') rotate(' + theta + ')'}>
             <rect
@@ -165,7 +181,7 @@ export function Arm({ points, hits, gauge }: { points: Point[]; hits: Hit[]; gau
                   <rect x={x + 2} width="2" y={-b} height={2 * b} fill="#657389" />
                 </g>
               ))}
-            {last && (
+            {last && !parallel && (
               <g transform={'translate(' + len + ' 0) scale(' + Math.min(1, len / 62) + ')'}>
                 <rect
                   x="-44"

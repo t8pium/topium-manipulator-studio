@@ -10,7 +10,23 @@ export interface Joint {
 export type Robot = Joint[]
 export type Obstacle = Point &
   ({ shape: 'circle'; radius: number } | { shape: 'box'; width: number; height: number })
+export interface Gripper {
+  kind: 'baseball'
+  radius: number
+  offset: number
+  openGap: number
+  closedGap: number
+}
+export interface Payload {
+  tool: Gripper
+  ball: Point
+  gap: number
+  attached: boolean
+  // Only centred, stopped actuation allows intentional fingertip contact.
+  actuating?: boolean
+}
 export interface World {
+  payload?: Payload
   robot: Robot
   obstacles: Obstacle[]
   thickness: number
@@ -33,7 +49,8 @@ export interface PlannerOptions {
 }
 export type Branch = 'up' | 'down'
 export interface Scenario extends World {
-  version: 1
+  version: 1 | 2
+  manipulation?: Gripper
   name: string
   start: number[]
   target: Target

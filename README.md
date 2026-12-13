@@ -2,24 +2,30 @@
 
 [**Live Demo**](https://t8pium.github.io/topium-manipulator-studio/) · [Repository](https://github.com/t8pium/topium-manipulator-studio) · [Case study](https://t8pium.github.io/projects/manipulator-studio/) · [GitHub Actions](https://github.com/t8pium/topium-manipulator-studio/actions)
 
-*An Interactive Robotic Manipulator Simulation, Kinematics and Motion-Planning Workbench.*
+**v1.1.0 · Pick up a baseball and bring it home.** Drag the ball, wait for **Path validated**, then press **Play**. Gold traces the approach. Cyan traces the return with the ball between the jaws. In the inspector, watch the magnified fingers close from 140 mm to the 73.2 mm ball diameter.
 
 Build a two- or three-joint planar arm, choose a tool target and see what happens between the two poses. The engineering question behind the workbench is simple. Can the arm reach that target **and travel there without hitting anything**? A closed-form or numerical inverse solver answers the first question. A separate motion planner, collision checker and trajectory generator answer the second.
 
-![Three-link arm, target and synchronized joint velocities](docs/screenshots/studio.png)
+![Three-link arm, draggable baseball and separate approach and carry paths](docs/screenshots/studio.png)
 
 ## Try it in one minute
 
-1. Press **Play** on the opening Pick and place example. Switch between position, velocity, acceleration and tool coordinates, or drag the time cursor.
+1. Press **Play** in **Pick and place**. The wrist stops at the ball, the jaws close and the arm carries it home. Click a phase to inspect its start. Try **X = −1.4 m, Y = 1.3 m** to pick up behind the base. Use **Set heading** for a manual approach or **Gripper** to change the gap and tool offset.
 2. Open the scenario name and select **Obstacle avoidance**. The direct move crosses the circle. Press **Plan path**, then open **RRT-Connect** to inspect the result. The gold dashes trace the tool through the validated joint-space path.
 3. Select **Collision geometry** in the canvas toolbar to see the exact link capsules. Move the circle onto the target and replan. The goal is invalid and playback is disabled.
 4. Select **Elbow up vs. down**. Compare the branches and press **Apply IK** to jump to a solution. To animate a move, press **Plan path** while the start still differs from the goal.
+
+After release, **Play** starts from the new ball position. With the ball already at home the jaws can cycle without moving the links. Drag it elsewhere for a new pickup. **Rewind** reviews the recorded task. **Reset** restores the loaded scene. The other nine examples keep their point targets.
+
+![Ball grasped behind the base with a magnified view of the contact](docs/screenshots/behind.png)
+
+[Carrying the ball](docs/screenshots/carry.png) · [Grasp geometry and timing](docs/ENGINEERING_MATH.md#9-baseball-manipulation)
 
 ![Seeded detour around an obstacle](docs/screenshots/planning.png)
 
 ## Run locally
 
-For offline use, download the [standalone HTML](demo/index.html) with GitHub’s **Download raw file** button and open it in a browser. The portable build embeds the scripts, styles, worker and fonts. JSON files are the most portable way to keep work between browsers.
+For offline use, save the [current standalone HTML](https://t8pium.github.io/topium-manipulator-studio/TOPIUM-Manipulator-Studio.html) as a single file or use **Offline HTML** on the [case study](https://t8pium.github.io/projects/manipulator-studio/). The tracked `demo/index.html` preserves the original v1.0 build. The portable build embeds the scripts, styles, worker and fonts. JSON files are the most portable way to keep work between browsers.
 
 For source development use Node.js 24 and npm. From the directory containing `package.json` run
 
@@ -40,7 +46,7 @@ Open [the default development URL](http://127.0.0.1:5173/topium-manipulator-stud
 | Obstacles | Choose a circle or rectangle and click its centre on the canvas. From the Obstacles dialog you can also press Enter after choosing a shape to place it at the target. Edit dimensions or delete shapes in the dialog. |
 | Inspector | Compare the current tool distance with the residual of the IK candidate. Toggle heading for 3R or choose a valid elbow branch for 2R. Solver settings expose numerical controls. The info icon opens diagnostics. |
 | Motion | Plan path runs a cancellable search. The RRT-Connect row opens search parameters, timing and validation details. Planning inputs clear stale results. The playback settings adjust duration and sample frequency. |
-| Data | Save a named copy from the scenario menu, import version 1 JSON or use Export for scenario JSON and sampled CSV or JSON. Reset restores the last loaded scenario. |
+| Data | Save a named copy from the scenario menu, import version 1 point scenes or version 2 baseball JSON or use Export for scenario JSON and sampled CSV or JSON. Reset restores the last loaded scenario. |
 
 Ten presets cover pick and place, forward kinematics, elbow branches, an unreachable target, a near-singular posture, orientation control, workspace analysis, a circular obstacle, multi-obstacle planning and joint trajectory analysis. The asterisk after a name means inputs have been edited. Press Enter or leave a numeric field to commit. Invalid values revert. Inputs use degrees, metres and seconds. Exports use radians, metres and seconds. Playback speed changes the viewing rate only.
 
@@ -57,9 +63,9 @@ Ten presets cover pick and place, forward kinematics, elbow branches, an unreach
 | `npm run preview` | Serve the built project at [the Pages subpath](http://127.0.0.1:4173/topium-manipulator-studio/) |
 | `npx playwright install chromium` | One-time browser setup. On Linux use `--with-deps` if system libraries are missing. |
 | `npm run test:e2e` | Run Playwright against the built app. Stop any existing preview on port 4173 first. |
-| `npm run portable` | Rebuild the site and produce one standalone HTML file in the project root |
+| `npm run portable` | Rebuild the site and write the standalone HTML in the project root and in the Pages bundle |
 | `npm run test:offline` | Exercise the portable file with networking disabled |
-| `npm run screenshots` | Repeat the offline check and regenerate all four README captures |
+| `npm run screenshots` | Repeat the offline check and regenerate six Chromium captures |
 
 Set `CHROMIUM_PATH` to use another compatible local Chromium executable. See [Validation](docs/VALIDATION.md) for the actual results, tolerances and platform coverage.
 
@@ -79,6 +85,7 @@ React and strict TypeScript run on Vite. Custom SVG renders both scene and plots
 
 ## Engineering scope
 
+- A prescribed gripper carries a rigidly attached ball. The ball stays where released. There is no gravity, slip, deformation, force or inertia calculation.
 - Planar rigid links, ideal revolute joints and static obstacles. The model does not predict torque, power, loads, friction or real actuator behaviour.
 - Numerical IK can converge to one of several postures or fail on a feasible target. The planner uses the chosen goal. Try another elbow branch or starting guess if the goal collides.
 - Workspace samples do not certify reach or account for obstacles. The edge checker conservatively rejects unresolved close passes. A finite search can miss a valid path. RRT-Connect gives no global optimality guarantee.
@@ -88,6 +95,8 @@ React and strict TypeScript run on Vite. Custom SVG renders both scene and plots
 ## GitHub Pages
 
 [Open the published simulator](https://t8pium.github.io/topium-manipulator-studio/). The repository uses **Settings → Pages → GitHub Actions**. The Vite base is `/topium-manipulator-studio/`.
+
+Pull requests run the full Node 24 checks including offline Chromium. Only `main` deploys. See [v1.1 validation](docs/VALIDATION.md) for the measurements.
 
 The [initial production run](https://github.com/t8pium/topium-manipulator-studio/actions/runs/49147162969) passed 64 Vitest cases and 10 Chromium tests before deploying the static bundle. Public verification included the 2R obstacle detour, animation, an unreachable target, workspace sampling and 3R heading control. The [original validation report](docs/VALIDATION.md) records the earlier local review.
 

@@ -1,13 +1,15 @@
 import { type Scenario, type Target, type World, type Obstacle, rad, valid, clamp } from './types'
 import { forward } from './kinematics'
 import { analytical, numerical } from './inverse'
+import { baseball } from './gripper'
+import { graspIK } from './manipulation'
 import { type Frame } from './trajectory'
 export const solver = { iterations: 240, damping: 0.018, tolerance: 0.0001, step: rad(14) }
 export const planner = { iterations: 1800, step: rad(12), resolution: rad(3), seed: 47, smoothing: 120 }
 function example(
   name: string,
   angles: number[],
-  goal: number[],
+  goal: number[] | null,
   changes: Partial<Scenario> = {},
 ): Scenario {
   const lengths = angles.length === 3 ? [1.05, 0.95, 0.5] : [1, 1]
@@ -16,7 +18,7 @@ function example(
     min: rad(i ? -165 : -180),
     max: rad(i ? 165 : 180),
   }))
-  const { x, y, phi } = forward(robot, goal.map(rad))
+  const { x, y, phi } = forward(robot, (goal ?? angles).map(rad))
   return {
     version: 1,
     name,
@@ -36,7 +38,11 @@ function example(
   }
 }
 export const examples = [
-  example('Pick and place', [69, -86, -43], [49, -28, -6]),
+  example('Pick and place', [69, -86, -43], null, {
+    version: 2,
+    manipulation: baseball,
+    target: { x: 0.65, y: 2.21 },
+  }),
   example('Two-link basics', [32, 45], [70, -85]),
   example('Elbow up vs. down', [25, 45], [88, -96]),
   example('Unreachable target', [60, -70], [0, 0], { target: { x: 2.18, y: 1.05 } }),
@@ -55,8 +61,9 @@ export const examples = [
   example('Joint trajectory', [85, -105, -34], [36, -14, 40], { duration: 4 }),
 ]
 export function solve(s: Scenario) {
-  const result =
-    s.robot.length === 2
+  const result = s.manipulation
+    ? graspIK(s)
+    : s.robot.length === 2
       ? analytical(s.robot, s.target, s.start)
       : numerical(s.robot, s.target, s.start, s.solver)
   return {
@@ -66,7 +73,15 @@ export function solve(s: Scenario) {
 }
 export function changeModel(s: Scenario, n: number): Scenario {
   const model = examples[n === 2 ? 1 : 0]
-  return { ...s, robot: model.robot, start: model.start, target: model.target, branch: model.branch }
+  return {
+    ...s,
+    version: 1,
+    manipulation: undefined,
+    robot: model.robot,
+    start: model.start,
+    target: n === 3 ? examples[5].target : model.target,
+    branch: model.branch,
+  }
 }
 function object(x: unknown): Record<string, unknown> {
   if (!x || typeof x !== 'object' || Array.isArray(x)) throw Error('Expected an object')
@@ -96,7 +111,8 @@ function obstacle(o: Record<string, unknown>): Obstacle {
 export function parseScenario(data: string): Scenario {
   if (data.length > 100000) throw Error('Scenario is too large')
   const s = object(JSON.parse(data))
-  if (s.version !== 1) throw Error('Expected scenario version 1')
+  if (s.version !== 1 && s.version !== 2) throw Error('Expected scenario version 1 or 2')
+  if (s.version === 1 && s.manipulation !== undefined) throw Error('Manipulation requires version 2')
   if (typeof s.name !== 'string' || !s.name.trim() || s.name.length > 64)
     throw Error('Invalid scenario name')
   if (
@@ -129,11 +145,28 @@ export function parseScenario(data: string): Scenario {
   }
   if (typeof s.workspace !== 'boolean' || (s.branch !== 'up' && s.branch !== 'down'))
     throw Error('Invalid view or elbow setting')
+  let manipulation: Scenario['manipulation']
+  if (s.version === 2) {
+    const g = object(s.manipulation)
+    if (
+      robot.length !== 3 ||
+      g.kind !== 'baseball' ||
+      g.radius !== baseball.radius ||
+      g.closedGap !== 2 * baseball.radius
+    )
+      throw Error('Expected a 3R arm and matching baseball contact diameter')
+    manipulation = {
+      ...baseball,
+      offset: num(g.offset, 0.11, 0.3),
+      openGap: num(g.openGap, 0.09, 0.24),
+    }
+  }
   const a = object(s.solver),
     b = object(s.planner)
   return {
     ...world,
-    version: 1,
+    version: s.version,
+    ...(manipulation ? { manipulation } : {}),
     name: s.name,
     branch: s.branch,
     workspace: s.workspace,
@@ -164,10 +197,25 @@ export function csv(frames: Frame[]) {
     'x_m',
     'y_m',
     'phi_rad',
+    ...(frames[0].handling
+      ? ['object_x_m', 'object_y_m', 'jaw_gap_m', 'holding', 'gripper_state', 'phase']
+      : []),
   ]
   return [
     headers.join(','),
-    ...frames.map((f) => [f.t, ...f.q, ...f.v, ...f.a, f.x, f.y, f.phi].join(',')),
+    ...frames.map((f) => {
+      const h = f.handling
+      return [
+        f.t,
+        ...f.q,
+        ...f.v,
+        ...f.a,
+        f.x,
+        f.y,
+        f.phi,
+        ...(h ? [h.ball.x, h.ball.y, h.gap, Number(h.attached), h.state, h.phase] : []),
+      ].join(',')
+    }),
   ].join('\n')
 }
 export function inWorld(p: { x: number; y: number }) {

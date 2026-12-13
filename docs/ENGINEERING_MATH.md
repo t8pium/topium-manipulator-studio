@@ -4,7 +4,7 @@
 
 The base is fixed at $(0,0)$. Positive $x$ points right and positive $y$ points up. Each revolute angle $q_i$ is counterclockwise relative to the preceding link, measured in radians. Lengths $L_i$ are in metres. Time is in seconds. Indices below start at one. Arrays in TypeScript start at zero. The range of joint $i$ is a closed interval $[l_i,h_i]$ inside $[-\pi,\pi]$. The two endpoints are not joined for planning. A sweep from $179^\circ$ to $-179^\circ$ travels through zero.
 
-The displayed tool point is the centre of the jaws. Bearing, base and jaw details are illustrative. The collision model uses a common link diameter and includes the tool point as the last capsule end. The scene contains stationary obstacles. These assumptions exclude loads, drive limits, feedback, friction and torque.
+In the point examples, the displayed tool point is the nominal centre of the illustrative jaws. In Pick and place, the last link ends at the wrist and the model adds the jaw geometry described in section 9. Bearing and base details are illustrative. The collision model uses a common link diameter and includes the tool point as the last capsule end. The scene contains stationary obstacles. These assumptions exclude loads, drive limits, feedback, friction and torque.
 
 ## 1. Forward kinematics
 
@@ -104,3 +104,31 @@ $$
 At the endpoints $s=0,1$ and both derivatives vanish. Each shared waypoint therefore has continuous position, velocity and acceleration. Jerk can jump. Since $s'=30u^2(1-u)^2\ge 0$, the motion traverses the same validated edge and remains within its joint bounds. The Cartesian tip trace usually curves. For a single 1 rad displacement over 2 s, the midpoint displacement is 0.5 rad, speed is 0.9375 rad/s and acceleration is zero.
 
 Samples occur at $k/f_s$ before the end, plus the exact final time. A low frequency can miss extrema. The cursor pose comes from the analytic interpolant independently of chart sampling.
+
+## 9. Baseball manipulation
+
+Let $p_b$ denote the centre of the ball and $e=(\cos\phi,\sin\phi)$. With wrist-to-centre offset $d$, the numerical 3R target is $(p_b-de,\phi)$. The base remains at the origin. Joint 3 turns link 3. Jaw travel is a separate scalar. The solver starts at the home joint vector and can use alternate elbow seeds from the first two links after subtracting the third link vector. The bounded damped solver verifies position and wrapped heading, tightening its per-attempt tolerance to at most $10^{-11}$. The computed centre must agree within $10^{-9}$ m.
+
+The automatic heading starts along the base-to-ball direction. If needed, the search tries offsets on either side in 20° increments. A manual heading restricts the search to that direction. A feasible first-link sweep is preferred because no motion of joints 2 and 3 can clear an obstruction on link 1. At home the current tool heading permits another grasp in place. This finite search can miss a valid pose.
+
+### Contact geometry
+
+In wrist coordinates the two finger centrelines run from $x=0.042$ m to $x=d+0.022$ m at $y=\pm(g/2+0.011)$ m. Each has radius 0.011 m. The cross rail and central mount have radii 0.014 and 0.018 m. With $g=0.140$ m a centred 0.0366 m radius baseball has 0.0334 m free on either side. At $g=0.0732$ m the inner surfaces are tangent. A 0.078 m gap would leave 0.0024 m per side. Only centred finger contact during actuation and attachment is intentional. The palm, arm links and obstacles must clear the ball. Mounting contact with the last link is permitted.
+
+The approach uses the fixed world ball. When available, a pre-grasp pose 0.115 m back along the tool direction gives a separately certified final insertion. The fallback plans directly to the grasp with the same checks. The return uses a second seeded RRT-Connect search. At every carried pose the ball centre is $p_w(q)+de(q)$ and the seam rotates with the wrist. Each link-to-ball distance must exceed the sum of radii. For a rectangle the ball is tested as a zero-length segment with its own radius. Obstacle contact, other self-contact and unprovable intervals reject the motion.
+
+### Continuous bounds and timing
+
+For a joint edge, augment the bound $B$ in section 6 by $R|\sum_i\Delta q_i|$, where $R$ bounds the furthest tool or payload point from the wrist. The implementation uses the hypotenuse of the maximum jaw tip coordinates plus 0.018 m. Relative motion of two moving bodies uses twice this bound. During a jaw stroke the arm rests. Over an aperture interval of width $\Delta g$ each finger can move at most $\Delta g/4$ from its midpoint position. The recursive clearance check rejects unresolved intervals at depth 14. Neither check depends on CSV frequency.
+
+| Fraction of task | Action |
+| --- | --- |
+| 0–4% | Open at home |
+| 4–40% | Approach and insert |
+| 40–50% | Close symmetrically using a quintic profile |
+| 50–54% | Hold at the grasp with the ball attached |
+| 54–88% | Carry along the validated return path |
+| 88–92% | Rest at the original joint vector with the ball attached |
+| 92–100% | Detach at the stationary home centre and open the fingers |
+
+The model prescribes a rigid grasp and a stationary release. It integrates no forces, friction, slip, deformation, gravity, torque, inertia or motor response. The clearances refer to ideal geometric bodies only.

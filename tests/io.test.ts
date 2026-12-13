@@ -1,10 +1,18 @@
 import { it, expect } from 'vitest'
 import { solve, examples, parseScenario, csv } from '../src/engine/scenarios'
 import { run } from '../src/engine/run'
-it.each(examples.map((s, i) => [s.name, i] as const))(
+import { forward } from '../src/engine/kinematics'
+import { rad, type Scenario } from '../src/engine/types'
+
+// Preserve the v1.0 file contract and exact old point-target fixture even
+// though the built-in demonstration now has a different, versioned task.
+const { x, y, phi } = forward(examples[0].robot, [49, -28, -6].map(rad))
+const legacy: Scenario = { ...examples[0], version: 1, manipulation: undefined, target: { x, y, phi } }
+const v1 = [legacy, ...examples.slice(1)]
+it.each(v1.map((s, i) => [s.name, i] as const))(
   'round trips %s and validates expected behavior',
   (_, i) => {
-    const s = examples[i]
+    const s = v1[i]
     expect(parseScenario(JSON.stringify(s))).toEqual(s)
     const solution = solve(s)
     expect(solution.ok).toBe(i !== 3)
@@ -26,10 +34,10 @@ it.each([
   { planner: { iterations: Infinity } },
   { obstacles: [{ shape: 'circle', x: 0, y: 1, radius: -1 }] },
 ])('rejects corrupt input %j', (patch) => {
-  expect(() => parseScenario(JSON.stringify({ ...examples[0], ...patch }))).toThrow()
+  expect(() => parseScenario(JSON.stringify({ ...legacy, ...patch }))).toThrow()
 })
 it('exports a fixed number of unit-labelled fields and preserves values', () => {
-  const s = examples[0],
+  const s = legacy,
     frames = run(s, solve(s).chosen.q).motion!.frames
   const lines = csv(frames).split('\n')
   expect(lines).toHaveLength(362)

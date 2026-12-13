@@ -1,6 +1,10 @@
-# TOPIUM Manipulator Studio · 1.0 specification
+# TOPIUM Manipulator Studio · 1.1 specification
 
-A single-user planar kinematics workbench. Browser only, no credentials, no server computation. React handles editing and SVG inspection. Independent TypeScript functions handle all geometry. Local Git project, publication deferred.
+A single-user planar kinematics workbench. Browser only, no credentials, no server computation. React handles editing and SVG inspection. Independent TypeScript functions handle all geometry. The static bundle runs on GitHub Pages and as a standalone HTML file.
+
+## Baseball task
+
+The default 3R example must approach a stationary ball, close the parallel jaws, carry the ball to the original joint vector, open the jaws and persist the new ball position. A plan is executable only if both legs and both jaw strokes validate. Coordinate edits invalidate playback and start a new search. Rewind inspects history, while Reset restores the loaded demonstration. V2 stores the ball centre, optional approach heading and gripper dimensions. V1 point scenes remain readable.
 
 ## Contracts
 

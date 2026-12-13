@@ -1,7 +1,7 @@
 import { useState, useLayoutEffect, useMemo, useRef } from 'react'
 import { ChartSpline, Play, Pause, SkipBack, Settings2, Route } from 'lucide-react'
 import { type Scenario, clamp, deg } from '../engine/types'
-import { type Frame, type Motion } from '../engine/trajectory'
+import { type Frame, type Motion, phases, timing } from '../engine/trajectory'
 import { type Patch } from './Setup'
 import { colors, fmt, Field, Modal, Tabs, Select } from './Controls'
 
@@ -170,7 +170,27 @@ export function Timeline({
   const live = current ? values(current, mode) : null
   const labels = mode === 3 ? ['X', 'Y'] : s.robot.map((_, i) => 'J' + (i + 1))
   return (
-    <section className="timeline">
+    <section className={s.manipulation ? 'timeline picking' : 'timeline'}>
+      {s.manipulation && (
+        <div className="phases" role="group" aria-label="Manipulation phases">
+          {phases.map((label, i) => (
+            <button
+              key={label}
+              disabled={!m}
+              title={'Seek to ' + label}
+              aria-current={current?.handling?.phase === label ? 'step' : undefined}
+              onClick={() =>
+                seek(
+                  s.duration *
+                    [0, timing.approach, timing.grasp, timing.carry, timing.home, timing.release][i],
+                )
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="chart-top">
         <div className="heading">
           <ChartSpline />
