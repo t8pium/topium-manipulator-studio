@@ -1,5 +1,7 @@
 # TOPIUM Manipulator Studio
 
+[**Live Demo**](https://t8pium.github.io/topium-manipulator-studio/) · [Repository](https://github.com/t8pium/topium-manipulator-studio) · [Case study](https://t8pium.github.io/projects/manipulator-studio/) · [GitHub Actions](https://github.com/t8pium/topium-manipulator-studio/actions)
+
 **A browser-based robotics workbench for exploring how a planar manipulator reaches a target, avoids obstacles and moves through time.**
 
 ## Overview
@@ -18,7 +20,7 @@ The simulator separates a pure TypeScript engineering engine from its React and 
 
 ## Evidence for a demo
 
-The Obstacle avoidance example rejects the direct edge. With seed 47 the search found a four-waypoint detour in 105 iterations. A regression test additionally checks 3,003 poses across the three segments. The local release passed 64 Vitest cases and 10 Chromium browser tests. The standalone edition was also exercised with networking disabled.
+The Obstacle avoidance example rejects the direct edge. With seed 47 the search found a four-waypoint detour in 105 iterations. A regression test additionally checks 3,003 poses across the three segments. The [GitHub Pages build](https://github.com/t8pium/topium-manipulator-studio/actions/runs/49147162969) passed 64 Vitest cases and 10 Chromium tests. The same tests passed locally. The offline check exported 361 samples with networking disabled.
 
 The scope is kinematic simulation. The model does not predict actuator performance, dynamics or physical safety. The planner has no global optimality guarantee.
 
@@ -30,9 +32,5 @@ The scope is kinematic simulation. The model does not predict actuator performan
 | Avoidance demonstration | [docs/screenshots/planning.png](screenshots/planning.png) |
 | Sampled workspace | [docs/screenshots/workspace.png](screenshots/workspace.png) |
 | Phone layout | [docs/screenshots/mobile.png](screenshots/mobile.png) |
-
-**GitHub repository** — [add the verified repository URL after publication]
-
-**Live demonstration** — [add the verified GitHub Pages URL after deployment]
 
 [Validation details](VALIDATION.md) · [Engineering mathematics](ENGINEERING_MATH.md)
