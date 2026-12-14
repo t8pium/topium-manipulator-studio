@@ -4,76 +4,109 @@ import { Setup, Objects, type Patch } from '../components/Setup'
 import { Inspector } from '../components/Inspector'
 import { Timeline } from '../components/Timeline'
 import { Canvas, type Tool } from '../components/Canvas'
-import { examples, solve } from '../engine/scenarios'
+import { examples, changeModel } from '../engine/scenarios'
 import { type Scenario } from '../engine/types'
 import { forward } from '../engine/kinematics'
 import { payload } from '../engine/gripper'
 import { collision } from '../engine/geometry'
 import { evaluate, retime, timing } from '../engine/trajectory'
-import { run, type Result } from '../engine/run'
+import { type compute, afterRelease } from '../engine/run'
 import PlannerWorker from './plan.worker?worker&inline'
 const initial = examples[0]
+type Job = { input: Scenario; resume?: boolean; delay?: number }
+type Answer = ReturnType<typeof compute>
+const idle = { ok: false, reason: '', iterations: 0, solutions: [], chosen: undefined }
 
 export function App() {
   const [scene, setScene] = useState(initial),
     [source, setSource] = useState(initial)
-  const [result, setResult] = useState<Result | undefined>(() => run(initial, solve(initial).chosen.q))
+  const [job, request] = useState<Job | undefined>({ input: initial })
+  const [answer, receive] = useState<Answer>()
+  const result = answer?.result
+  const busy = !!job
+  const [running, setRunning] = useState(false)
+  const searching = busy && (!job.delay || running)
   const [t, setTime] = useState(0),
     [speed, rate] = useState(1),
     [playing, play] = useState(false)
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState('')
+  const [error, setError] = useState('')
   const [autoFrame, frame] = useState(0),
     [tool, choose] = useState<Tool>('select')
   const [objects, setObjects] = useState(false),
     [settings, show] = useState(''),
     [light, setLight] = useState(false)
-  const worker = useRef<Worker | null>(null)
+  const generation = useRef(0)
   const m = result?.motion
   const current = m ? evaluate(scene, m, t) : undefined
   const hand = current?.handling
   // The original recording is immutable for scrubbing. All subsequent edits,
   // scenario saves and runs use the released position, including a second Play.
   const released = m?.task && t >= timing.release * m.duration ? m.task.released : undefined
-  const s = useMemo(() => (released ? { ...scene, target: { ...released } } : scene), [scene, released])
-  const ik = useMemo(() => solve(s), [s])
+  const s = useMemo(() => (released ? afterRelease(scene, released) : scene), [scene, released])
+  const ik = (released ? answer?.homeIK : answer?.ik) ?? idle
   const q = current?.q ?? s.start
   const pose = forward(s.robot, q)
   const hits = collision(
-    s.manipulation
-      ? {
-          ...s,
-          payload: payload(
-            s,
-            hand?.attached,
-            hand?.gap,
-            hand?.ball,
-            hand?.state === 'Closing' || hand?.state === 'Releasing',
-          ),
-        }
-      : s,
+    {
+      ...s,
+      payload: payload(
+        s,
+        hand?.attached,
+        hand?.gap,
+        hand?.ball,
+        hand?.state === 'Closing' || hand?.state === 'Releasing',
+      ),
+    },
     q,
   ).hits
-  const pending = useRef<number | undefined>(undefined)
+
   const seek = (time: number) => {
     play(false)
     setTime(time)
   }
   const resetView = () => frame((v) => v + 1)
-  const stop = () => {
-    window.clearTimeout(pending.current)
-    worker.current?.terminate()
-    worker.current = null
-    setBusy(false)
+  // Increment immediately on input, including edits during a debounce interval.
+  // An older worker cannot publish between the event and effect cleanup.
+  function cancel() {
+    generation.current++
+    request(undefined)
+    setRunning(false)
     setError('')
   }
-  useEffect(
-    () => () => {
-      window.clearTimeout(pending.current)
-      worker.current?.terminate()
-    },
-    [],
-  )
+  useEffect(() => {
+    if (!job) return
+    const id = generation.current
+    let active = true
+    let worker: Worker | undefined
+    function finish(data: Answer | null) {
+      if (!active || id !== generation.current) return
+      request(undefined)
+      setRunning(false)
+      if (!data) {
+        setError('Planning failed. Try a smaller search budget or reset the scene.')
+        return
+      }
+      receive(data)
+      resetView()
+      if (job?.resume && data.result?.motion) play(true)
+    }
+    const timer = window.setTimeout(() => {
+      try {
+        setRunning(true)
+        worker = new PlannerWorker()
+        worker.onmessage = (e: MessageEvent<Answer | null>) => finish(e.data)
+        worker.onerror = () => finish(null)
+        worker.postMessage(job.input)
+      } catch {
+        finish(null)
+      }
+    }, job.delay ?? 0)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+      worker?.terminate()
+    }
+  }, [job])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') choose('select')
@@ -115,55 +148,30 @@ export function App() {
   useEffect(() => {
     if (t >= s.duration) play(false)
   }, [s.duration, t])
-  function plan() {
-    if (busy) {
-      stop()
-      return
-    }
-    compute(s)
-  }
-  function compute(input: Scenario, resume = false) {
-    stop()
-    const goal = solve(input).chosen
-    if (!goal) return
-    setScene(input)
+  function schedule(input: Scenario, resume = false, delay = 0) {
+    cancel()
     seek(0)
-    setResult(undefined)
-    setBusy(true)
-    const fail = () => {
-      stop()
-      setError('Planning failed. Try a smaller search budget or reset the scene.')
-    }
-    try {
-      const w = new PlannerWorker()
-      worker.current = w
-      w.onmessage = (e) => {
-        if (worker.current !== w) return
-        if (e.data) {
-          stop()
-          setResult(e.data)
-          if (e.data.motion && input.manipulation) resetView()
-          if (resume && e.data.motion) play(true)
-        } else fail()
-      }
-      w.onerror = () => {
-        if (worker.current === w) fail()
-      }
-      w.postMessage({ scenario: input, goal: goal.q })
-    } catch {
-      fail()
-    }
+    receive(undefined)
+    setScene(input)
+    request({ input, resume, delay })
+  }
+  function plan() {
+    if (searching) cancel()
+    else schedule(s)
   }
   const edit: Patch = (patch) => {
-    stop()
-    seek(0)
-    setResult(undefined)
     const next = { ...s, ...patch }
-    setScene(next)
-    if (next.manipulation && patch.target && !patch.robot) {
-      pending.current = window.setTimeout(() => compute(next), 240)
-    }
-    if (patch.robot && patch.robot.length !== s.robot.length) resetView()
+    schedule(next, false, patch.branch ? 0 : 240)
+    if (patch.robot || patch.manipulation) resetView()
+  }
+  function switchModel(n: number) {
+    if (n === s.robot.length) return
+    const baseline = changeModel(source, n)
+    setSource(baseline)
+    const input = hand?.attached ? { ...s, target: { ...s.target, ...hand.ball } } : s
+    schedule(input === source ? baseline : changeModel(input, n))
+    resetView()
+    choose('select')
   }
   const display: Patch = (patch) => {
     setScene((old) => ({ ...old, ...patch }))
@@ -171,27 +179,19 @@ export function App() {
   }
   const adjust: Patch = (patch) => {
     const next = { ...scene, ...patch }
-    stop()
+    if (!answer || !result || !m) return schedule(next)
     seek((t / s.duration) * next.duration)
     setScene(next)
-    if (result && m)
-      setResult({
-        ...result,
-        motion: retime(next, m, next.duration, next.hz),
-      })
+    receive({ ...answer, result: { ...result, motion: retime(next, m, next.duration, next.hz) } })
   }
   function load(next: Scenario) {
-    stop()
-    seek(0)
     setSource(next)
-    setScene(next)
+    schedule(next)
     rate(1)
     resetView()
     choose('select')
     show('')
     setObjects(false)
-    const goal = solve(next).chosen
-    setResult(goal && examples.includes(next) ? run(next, goal.q) : undefined)
   }
   return (
     <div className={'studio' + (light ? ' light' : '')}>
@@ -206,7 +206,14 @@ export function App() {
         modified={s !== source}
       />
       <div className="workbench">
-        <Setup s={s} q={q} edit={edit} display={display} openObjects={() => setObjects(true)} />
+        <Setup
+          switchModel={switchModel}
+          s={s}
+          q={q}
+          edit={edit}
+          display={display}
+          openObjects={() => setObjects(true)}
+        />
         <Canvas
           s={s}
           points={pose.points}
@@ -221,6 +228,7 @@ export function App() {
           playing={playing}
           autoFrame={autoFrame}
           goal={ik.chosen?.q}
+          cancelled={!answer && !busy}
           openObjects={() => setObjects(true)}
           resetView={resetView}
         />
@@ -234,7 +242,7 @@ export function App() {
           ik={ik}
           result={result}
           plan={plan}
-          busy={busy}
+          busy={searching}
           settings={settings}
           show={show}
         />
@@ -247,18 +255,18 @@ export function App() {
         seek={seek}
         playing={playing}
         toggle={() => {
-          if (t >= s.duration && s.manipulation) {
-            compute(s, true)
+          if (t >= s.duration) {
+            schedule(s, true)
             return
           }
-          if (t >= s.duration) setTime(0)
           play(!playing)
         }}
         speed={speed}
         rate={rate}
         adjust={adjust}
         plan={plan}
-        canPlan={!!ik.chosen && !busy}
+        busy={busy}
+        canPlan={!busy && (!answer || !!ik.chosen)}
       />
       {objects && (
         <Objects

@@ -11,7 +11,6 @@ import {
   Shapes,
 } from 'lucide-react'
 import { type Scenario, type Obstacle, clamp, deg, rad } from '../engine/types'
-import { changeModel } from '../engine/scenarios'
 import { Field, Range, Modal, colors, fmt } from './Controls'
 export type Patch = (changes: Partial<Scenario>) => void
 export function ArmIcon({ n }: { n: number }) {
@@ -39,13 +38,14 @@ export function ArmIcon({ n }: { n: number }) {
   )
 }
 interface Props {
+  switchModel: (n: number) => void
   s: Scenario
   q: number[]
   edit: Patch
   display: Patch
   openObjects: () => void
 }
-export function Setup({ s, q, edit, display, openObjects }: Props) {
+export function Setup({ switchModel, s, q, edit, display, openObjects }: Props) {
   const [modal, setModal] = useState('')
   const { robot } = s
   function adjust(i: number, change: Partial<Scenario['robot'][number]>) {
@@ -73,7 +73,7 @@ export function Setup({ s, q, edit, display, openObjects }: Props) {
               key={n}
               aria-pressed={robot.length === n}
               onClick={() => {
-                if (robot.length !== n) edit(changeModel(s, n))
+                switchModel(n)
               }}
             >
               <ArmIcon n={n} />
@@ -219,7 +219,7 @@ export function Setup({ s, q, edit, display, openObjects }: Props) {
           ) : (
             <>
               <p>
-                Numerical approximation of reachable tip positions using joint limits only. Unmarked
+                Numerical approximation of reachable gripper centres using joint limits only. Unmarked
                 regions may also be reachable. Obstacles and self-contact are ignored.
               </p>
               <div className="param">
@@ -267,7 +267,7 @@ export function Objects({
     <Modal title="Obstacles" close={close}>
       <p>
         Choose a shape, then click the canvas to place its centre. Press Enter instead to place it at
-        the target. Drag it to move or edit dimensions below. All values are in metres.
+        the baseball centre. Drag it to move or edit dimensions below. All values are in metres.
       </p>
       <div className="row">
         <button disabled={obstacles.length >= 24} onClick={() => place('circle')}>

@@ -48,9 +48,16 @@ export interface PlannerOptions {
   smoothing: number
 }
 export type Branch = 'up' | 'down'
+export interface ArmConfig {
+  robot: Robot
+  start: number[]
+  heading?: number
+}
 export interface Scenario extends World {
-  version: 1 | 2
-  manipulation?: Gripper
+  version: 2
+  manipulation: Gripper
+  // Retain the other arm's calibration, home and optional 3R heading across switches.
+  alternate?: ArmConfig
   name: string
   start: number[]
   target: Target

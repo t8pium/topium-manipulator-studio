@@ -26,11 +26,16 @@ export function nearSingular(robot: Robot, q: number[], orientation = false) {
   for (let i = 0; i < a.length; i++) for (let j = 0; j < i; j++) det += (a[j] * b[i] - a[i] * b[j]) ** 2
   return Math.sqrt(det) / reach(robot) ** 2 < 0.002
 }
-export function workspace(robot: Robot, count: number) {
+// Virtual chain for gripper-centre kinematics only. Never a collision body.
+export function toolChain(robot: Robot, offset: number) {
+  return robot.map((j, i) => (i === robot.length - 1 ? { ...j, length: j.length + offset } : j))
+}
+export function workspace(robot: Robot, count: number, offset: number) {
+  const chain = toolChain(robot, offset)
   const random = randomSource(209)
   return Array.from({ length: count }, () => {
     const { x, y } = forward(
-      robot,
+      chain,
       robot.map(({ min, max }) => min + (max - min) * random()),
     )
     return { x, y }

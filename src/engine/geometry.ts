@@ -34,6 +34,7 @@ export function obstacleDistance(a: Point, b: Point, o: Obstacle) {
 }
 export interface Hit {
   body?: 'Baseball' | 'Gripper'
+  contact?: 'Baseball'
   link: number
   obstacle?: number
   other?: number
@@ -101,7 +102,11 @@ export function collision(world: World, q: number[]) {
         centred(ball, pose, tool) &&
         gap >= 2 * tool.radius - eps
       if (!intended)
-        record(pointSegment(ball, a, b) - radius - tool.radius, { link: -1, body: 'Gripper' }, attached)
+        record(
+          pointSegment(ball, a, b) - radius - tool.radius,
+          { link: -1, body: 'Gripper', contact: 'Baseball' },
+          attached,
+        )
     }
   }
   return { hits, clearance }

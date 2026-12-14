@@ -18,14 +18,14 @@ import { forward, workspace } from '../engine/kinematics'
 import { type Hit } from '../engine/geometry'
 import { type Result } from '../engine/run'
 import { timing, type Handling } from '../engine/trajectory'
-import { centre } from '../engine/gripper'
+import { centre, extension } from '../engine/gripper'
 import { Fingers, Baseball, ToolView } from './Gripper'
 import { Arm, Materials } from './Arm'
 import { type Patch } from './Setup'
 import { fmt } from './Controls'
 import { statusText } from './Inspector'
 
-export type Tool = 'select' | 'pan' | 'circle' | 'box' | 'target'
+export type Tool = 'select' | 'pan' | 'circle' | 'box' | 'baseball'
 interface View {
   x: number
   y: number
@@ -45,16 +45,26 @@ interface Props {
   playing: boolean
   autoFrame: number
   goal?: number[]
+  cancelled: boolean
   openObjects: () => void
   resetView: () => void
 }
 function frame(s: Scenario, w: number, h: number, path?: number[][]): View {
-  const r = reach(s.robot)
-  if (s.workspace) return { x: 0, y: 0, scale: Math.min(w - 55, h - 65) / (2 * r + 0.2) }
-  const pts = [...forward(s.robot, s.start).points, s.target]
-  if (s.manipulation) {
-    pts.push({ x: -1.55, y: 1.75 }, centre(forward(s.robot, s.start), s.manipulation))
+  const tool = s.manipulation
+  const margin = Math.max(extension(tool), tool.offset + tool.radius, s.thickness / 2)
+  const r = reach(s.robot) + margin
+  // Keep some left-side reach available for dragging behind the base.
+  const pts: Point[] = [{ x: -Math.min(1.55, r * 0.7), y: Math.min(1.75, r * 0.75) }]
+  function include(p: Point, rad: number) {
+    pts.push({ x: p.x - rad, y: p.y - rad }, { x: p.x + rad, y: p.y + rad })
   }
+  function includeArm(pose: ReturnType<typeof forward>) {
+    for (const p of pose.points) include(p, s.thickness / 2)
+    include(pose, margin)
+  }
+  if (s.workspace) include({ x: 0, y: 0 }, r)
+  include(s.target, tool.radius)
+  includeArm(forward(s.robot, s.start))
   if (path)
     for (const [i, q] of path.entries()) {
       if (i === 0) continue
@@ -64,14 +74,17 @@ function frame(s: Scenario, w: number, h: number, path?: number[][]): View {
           s.robot,
           q.map((v, k) => a[k] + ((v - a[k]) * j) / 10),
         )
-        pts.push(...pose.points)
-        if (s.manipulation) pts.push(centre(pose, s.manipulation))
+        includeArm(pose)
       }
     }
   for (const ob of s.obstacles) {
     const a = ob.shape === 'box' ? ob.width / 2 : ob.radius,
       b = ob.shape === 'box' ? ob.height / 2 : ob.radius
     pts.push({ x: ob.x - a, y: ob.y - b }, { x: ob.x + a, y: ob.y + b })
+  }
+  if (s.workspace) {
+    const bound = pts.reduce((v, p) => Math.max(v, Math.abs(p.x), Math.abs(p.y)), r)
+    return { x: 0, y: 0, scale: Math.min(w - 55, h - 100) / (2 * bound + 0.2) }
   }
   const xs = pts.map((p) => p.x),
     ys = pts.map((p) => p.y)
@@ -116,6 +129,7 @@ export function Canvas({
   playing,
   autoFrame,
   goal,
+  cancelled,
   openObjects,
   resetView,
 }: Props) {
@@ -148,8 +162,10 @@ export function Canvas({
   useLayoutEffect(() => {
     if (prior.current !== autoFrame) {
       prior.current = autoFrame
-      setInitial({ scene: s, path: result?.motion?.path })
-      setView(undefined)
+      if (!drag.current) {
+        setInitial({ scene: s, path: result?.motion?.path })
+        setView(undefined)
+      }
     }
   }, [s, autoFrame, result])
   const fitted = useMemo(() => frame(initial.scene, w, h, initial.path), [initial, w, h])
@@ -165,16 +181,16 @@ export function Canvas({
   const cloud = useMemo(
     () =>
       s.workspace
-        ? workspace(s.robot, s.density)
+        ? workspace(s.robot, s.density, s.manipulation.offset)
             .map((p) => 'M' + p.x.toFixed(5) + ' ' + p.y.toFixed(5) + 'h.00001')
             .join('')
         : '',
-    [s.workspace, s.robot, s.density],
+    [s.workspace, s.robot, s.density, s.manipulation.offset],
   )
   const route = useMemo(() => {
     const m = result?.motion
     if (!m) return []
-    // Plot the continuous tip trace independently of the export sampling frequency.
+    // Plot the continuous grasp-centre trace independently of the export sampling frequency.
     const pts: Point[][] = [[], []]
     for (let i = 1; i < m.path.length; i++) {
       const a = m.path[i - 1],
@@ -185,9 +201,7 @@ export function Canvas({
           s.robot,
           a.map((v, l) => v + ((b[l] - v) * j) / count),
         )
-        pts[m.task && m.knots[i - 1] >= m.duration * timing.carry ? 1 : 0].push(
-          m.task ? centre(pose, m.task.tool) : pose,
-        )
+        pts[m.knots[i - 1] >= m.duration * timing.carry ? 1 : 0].push(centre(pose, m.task.tool))
       }
     }
     return pts.filter((line) => line.length).map((line) => line.map((p) => p.x + ',' + p.y).join(' '))
@@ -212,7 +226,7 @@ export function Canvas({
   })
   const ball = hand?.ball ?? s.target
   const target = screen(ball)
-  const tip = screen(points.at(-1)!)
+  const wrist = screen(points.at(-1)!)
   const toolSpec = s.manipulation
   const loc = (e: React.PointerEvent) => {
     const rect = ref.current!.getBoundingClientRect()
@@ -236,11 +250,11 @@ export function Canvas({
     const kind =
       tool === 'pan' || e.button === 1
         ? 'pan'
-        : tool === 'target'
-          ? 'target'
+        : tool === 'baseball'
+          ? 'baseball'
           : (el?.dataset.kind ?? 'pan')
     const index = Number(el?.dataset.index)
-    if (tool === 'target') {
+    if (tool === 'baseball') {
       edit({ target: { ...s.target, ...p } })
       choose('select')
     }
@@ -249,7 +263,7 @@ export function Canvas({
       id: e.pointerId,
       index,
       from,
-      origin: kind === 'obstacle' ? s.obstacles[index] : tool === 'target' ? p : ball,
+      origin: kind === 'obstacle' ? s.obstacles[index] : tool === 'baseball' ? p : ball,
       view: camera,
     }
     ref.current!.setPointerCapture(e.pointerId)
@@ -265,7 +279,7 @@ export function Canvas({
       return
     }
     const pos = inWorld({ x: d.origin.x + dx, y: d.origin.y + dy })
-    if (d.kind === 'target') edit({ target: { ...s.target, ...pos } })
+    if (d.kind === 'baseball') edit({ target: { ...s.target, ...pos } })
     else edit({ obstacles: s.obstacles.map((o, i) => (i === d.index ? { ...o, ...pos } : o)) })
   }
   const state = hits.length
@@ -276,14 +290,14 @@ export function Canvas({
         ? 'Playing'
         : result
           ? statusText[result.plan.status]
-          : !goal
-            ? 'IK unavailable'
-            : 'Manual'
+          : cancelled
+            ? 'Plan cancelled'
+            : 'IK unavailable'
   const failed = hits.length || (!goal && !busy) || (result && !result.plan.validated)
   const tools = [
     ['select', 'Select / drag', MousePointer2],
     ['pan', 'Pan', Hand],
-    ['target', s.manipulation ? 'Place baseball' : 'Place target', Crosshair],
+    ['baseball', 'Place baseball', Crosshair],
     ['circle', 'Place circle', Circle],
     ['box', 'Place rectangle', Square],
   ] as const
@@ -431,97 +445,58 @@ export function Canvas({
             <circle cx={X(points.at(-1)!.x)} cy={Y(points.at(-1)!.y)} r="4" fill="var(--gold)" />
           </g>
         ) : (
-          <Arm
-            parallel={!!toolSpec}
-            points={points.map(screen)}
-            gauge={Math.min(42, s.thickness * k)}
-            hits={hits}
+          <Arm points={points.map(screen)} gauge={Math.min(42, s.thickness * k)} hits={hits} />
+        )}
+        <g
+          data-testid="gripper"
+          transform={
+            'translate(' + wrist.x + ' ' + wrist.y + ') rotate(' + -deg(phi) + ') scale(' + k + ')'
+          }
+        >
+          <Fingers
+            tool={toolSpec}
+            gap={hand?.gap ?? toolSpec.openGap}
+            hot={hits.some((h) => h.body === 'Gripper')}
           />
-        )}
-        {toolSpec && (
+        </g>
+        <g
+          data-kind="baseball"
+          data-testid="target"
+          transform={'translate(' + target.x + ' ' + target.y + ')'}
+          aria-label="Baseball"
+          role="img"
+        >
           <g
-            data-testid="gripper"
-            transform={
-              'translate(' + tip.x + ' ' + tip.y + ') rotate(' + -deg(phi) + ') scale(' + k + ')'
-            }
+            data-testid="baseball"
+            data-x={ball.x}
+            data-y={ball.y}
+            data-radius={toolSpec.radius}
+            data-holding={String(hand?.attached ?? false)}
           >
-            <Fingers
-              tool={toolSpec}
-              gap={hand?.gap ?? toolSpec.openGap}
-              hot={hits.some((h) => h.body === 'Gripper')}
-            />
-          </g>
-        )}
-        {toolSpec ? (
-          <g
-            data-kind="target"
-            data-testid="target"
-            transform={'translate(' + target.x + ' ' + target.y + ')'}
-            aria-label="Baseball"
-            role="img"
-          >
-            <g
-              data-testid="baseball"
-              data-x={ball.x}
-              data-y={ball.y}
-              data-radius={toolSpec.radius}
-              data-holding={String(hand?.attached ?? false)}
-            >
-              <Baseball r={toolSpec.radius * k} rotation={hand?.rotation} />
-              {!hand?.attached && !playing && (
-                <g pointerEvents="none">
-                  <circle
-                    r={toolSpec.radius * k + 6}
-                    stroke={goal ? 'var(--gold)' : 'var(--danger)'}
-                    strokeDasharray="3 3"
-                    fill="none"
-                  />
-                  <text
-                    textAnchor="middle"
-                    y={-toolSpec.radius * k - 15}
-                    fontSize="11"
-                    fill="var(--gold)"
-                  >
-                    {hand?.phase === 'Complete' ? 'Released' : 'Drag baseball'}
-                  </text>
-                </g>
-              )}
-              <circle r={Math.max(22, toolSpec.radius * k)} fill="transparent" />
-            </g>
-          </g>
-        ) : (
-          <g
-            data-kind="target"
-            data-testid="target"
-            transform={'translate(' + target.x + ' ' + target.y + ')'}
-            stroke={goal ? 'var(--gold)' : 'var(--danger)'}
-            fill="none"
-          >
-            <circle r="23" stroke="none" fill="transparent" />
-            <circle r="17" strokeWidth="1" opacity=".5" />
-            <circle r="11" strokeWidth="1.7" />
-            <path d="M-22 0H-6 M6 0H22 M0 -22V-6 M0 6V22" strokeWidth="1.6" />
-            <circle r="2.6" fill={goal ? 'var(--gold)' : 'var(--danger)'} />
-            {s.target.phi !== undefined && (
-              <path
-                transform={'rotate(' + -deg(s.target.phi) + ')'}
-                d="M18 0H33L28 -4M33 0L28 4"
-                strokeWidth="1.5"
-              />
+            <Baseball r={toolSpec.radius * k} rotation={hand?.rotation} />
+            {!hand?.attached && !playing && (
+              <g pointerEvents="none">
+                <circle
+                  r={toolSpec.radius * k + 6}
+                  stroke={goal ? 'var(--gold)' : 'var(--danger)'}
+                  strokeDasharray="3 3"
+                  fill="none"
+                />
+                <text
+                  textAnchor="middle"
+                  y={-toolSpec.radius * k - 15}
+                  fontSize="11"
+                  fill="var(--gold)"
+                >
+                  {hand?.phase === 'Complete' ? 'Released' : 'Drag baseball'}
+                </text>
+              </g>
             )}
-            <text
-              textAnchor="middle"
-              y="-30"
-              stroke="none"
-              fill={goal ? 'var(--gold)' : 'var(--danger)'}
-              fontSize="12"
-            >
-              Target
-            </text>
+            <circle r={Math.max(22, toolSpec.radius * k)} fill="transparent" />
           </g>
-        )}
+        </g>
       </svg>
-      {toolSpec && hand && hand.phase !== 'Home' && (
+      {hand && hand.phase !== 'Home' && (
         <div className="phone-grip floating">
           <ToolView tool={toolSpec} hand={hand} pose={{ ...points.at(-1)!, phi }} ball={ball} />
           <span>{hand.state}</span>
@@ -564,7 +539,7 @@ export function Canvas({
           Place {tool === 'box' ? 'rectangle' : tool} · Esc to cancel
         </button>
       )}
-      {toolSpec && hand && (
+      {hand && (
         <div className="path-key">
           <span>Approach</span>
           <span>Carry</span>

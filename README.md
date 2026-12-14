@@ -2,20 +2,24 @@
 
 [**Live Demo**](https://t8pium.github.io/topium-manipulator-studio/) · [Repository](https://github.com/t8pium/topium-manipulator-studio) · [Case study](https://t8pium.github.io/projects/manipulator-studio/) · [GitHub Actions](https://github.com/t8pium/topium-manipulator-studio/actions)
 
-**v1.1.0 · Pick up a baseball and bring it home.** Drag the ball, wait for **Path validated**, then press **Play**. Gold traces the approach. Cyan traces the return with the ball between the jaws. In the inspector, watch the magnified fingers close from 140 mm to the 73.2 mm ball diameter.
+**v1.2.0 · Two arms, one baseball task.** Every preset uses a parallel gripper. Drag the ball, wait for **Path validated**, then press **Play**. Gold traces the approach. Cyan traces the return with the ball between the jaws. In the inspector, watch the magnified fingers close from 140 mm to the 73.2 mm ball diameter.
 
-Build a two- or three-joint planar arm, choose a tool target and see what happens between the two poses. The engineering question behind the workbench is simple. Can the arm reach that target **and travel there without hitting anything**? A closed-form or numerical inverse solver answers the first question. A separate motion planner, collision checker and trajectory generator answer the second.
+Can the arm **reach the ball and bring it home without a collision**? Try the same pickup with two joints and three. The two-link arm approaches along its final link. The third joint lets you choose a heading. Both arms use the same jaw geometry and check both the stationary baseball on approach and the attached payload on return.
+
+This branch is a local v1.2 review build. The links above point to the published project. To inspect this revision, run it locally or open the standalone file built from this checkout.
 
 ![Three-link arm, draggable baseball and separate approach and carry paths](docs/screenshots/studio.png)
 
 ## Try it in one minute
 
-1. Press **Play** in **Pick and place**. The wrist stops at the ball, the jaws close and the arm carries it home. Click a phase to inspect its start. Try **X = −1.4 m, Y = 1.3 m** to pick up behind the base. Use **Set heading** for a manual approach or **Gripper** to change the gap and tool offset.
+1. Press **Play** in **Pick and place**. The wrist stops one tool offset short of the ball, the jaws close and the arm carries it home. Click a phase to inspect its start. Try **X = −1.4 m, Y = 1.3 m** to pick up behind the base. Use **Set heading** for a manual approach or **Gripper** to change the gap and tool offset.
 2. Open the scenario name and select **Obstacle avoidance**. The direct move crosses the circle. Press **Plan path**, then open **RRT-Connect** to inspect the result. The gold dashes trace the tool through the validated joint-space path.
-3. Select **Collision geometry** in the canvas toolbar to see the exact link capsules. Move the circle onto the target and replan. The goal is invalid and playback is disabled.
-4. Select **Elbow up vs. down**. Compare the branches and press **Apply IK** to jump to a solution. To animate a move, press **Plan path** while the start still differs from the goal.
+3. Select **Collision geometry** in the canvas toolbar to see the exact link capsules. Move the circle onto the baseball and replan. The goal is invalid and playback is disabled.
+4. Select **Elbow up vs. down**. Choose each elbow branch and click **Grasp** after validation to inspect how it reaches the same ball. Switch to 3R and compare the approach. **Tool XY** plots the centre between the jaws in both models.
 
-After release, **Play** starts from the new ball position. With the ball already at home the jaws can cycle without moving the links. Drag it elsewhere for a new pickup. **Rewind** reviews the recorded task. **Reset** restores the loaded scene. The other nine examples keep their point targets.
+After release, **Play** starts from the new ball position. With the ball already at home the jaws can cycle without moving the links. Drag it elsewhere for a new pickup. **Rewind** reviews the recorded task. **Reset** restores the loaded scene in the selected model. The preset menu loads each example in its teaching model. Switching arms keeps the same ball and obstacles. **Unreachable target** fails IK in both models by design.
+
+![Two-link arm grasping the ball with the elbow-down branch](docs/screenshots/two-link.png)
 
 ![Ball grasped behind the base with a magnified view of the contact](docs/screenshots/behind.png)
 
@@ -25,7 +29,7 @@ After release, **Play** starts from the new ball position. With the ball already
 
 ## Run locally
 
-For offline use, save the [current standalone HTML](https://t8pium.github.io/topium-manipulator-studio/TOPIUM-Manipulator-Studio.html) as a single file or use **Offline HTML** on the [case study](https://t8pium.github.io/projects/manipulator-studio/). The tracked `demo/index.html` preserves the original v1.0 build. The portable build embeds the scripts, styles, worker and fonts. JSON files are the most portable way to keep work between browsers.
+Run `npm ci` and `npm run portable`, then open `TOPIUM-Manipulator-Studio.html` in a browser. Its tab title identifies the version. The [published standalone HTML](https://t8pium.github.io/topium-manipulator-studio/TOPIUM-Manipulator-Studio.html) tracks the deployed build. The portable build embeds the scripts, styles, worker and fonts. JSON files are the most portable way to keep work between browsers.
 
 For source development use Node.js 24 and npm. From the directory containing `package.json` run
 
@@ -41,16 +45,16 @@ Open [the default development URL](http://127.0.0.1:5173/topium-manipulator-stud
 | Area | What to try |
 | --- | --- |
 | Robot setup | Switch between 2R and 3R, edit lengths and relative angles, then use the settings icon for joint stops and common thickness. |
-| Workspace | Turn on the sampled workspace. Its adjacent settings button controls density. Dots show sampled reach before collision checks. |
-| Canvas | Drag the target or a shape. Drag empty space to pan, scroll to zoom, or use the buttons. Fit scene reframes geometry after edits. The crosshair tool relocates the target. Escape cancels placement. |
-| Obstacles | Choose a circle or rectangle and click its centre on the canvas. From the Obstacles dialog you can also press Enter after choosing a shape to place it at the target. Edit dimensions or delete shapes in the dialog. |
+| Workspace | Turn on the sampled workspace. Its adjacent settings button controls density. Dots show sampled gripper-centre reach before collision checks. |
+| Canvas | Drag the baseball or a shape. Drag empty space to pan, scroll to zoom, or use the buttons. Fit scene reframes geometry after edits. Use **Place baseball** to reposition the ball with one click. Escape cancels placement. |
+| Obstacles | Choose a circle or rectangle and click its centre on the canvas. From the Obstacles dialog you can also press Enter after choosing a shape to place it at the ball. Edit dimensions or delete shapes in the dialog. |
 | Inspector | Compare the current tool distance with the residual of the IK candidate. Toggle heading for 3R or choose a valid elbow branch for 2R. Solver settings expose numerical controls. The info icon opens diagnostics. |
 | Motion | Plan path runs a cancellable search. The RRT-Connect row opens search parameters, timing and validation details. Planning inputs clear stale results. The playback settings adjust duration and sample frequency. |
-| Data | Save a named copy from the scenario menu, import version 1 point scenes or version 2 baseball JSON or use Export for scenario JSON and sampled CSV or JSON. Reset restores the last loaded scenario. |
+| Data | Save a named copy from the scenario menu, load a version 2 file, or import a version 1 file. Migration keeps the old XY as the ball centre and preserves a 3R heading. Scenario exports always use version 2. CSV and trajectory JSON include object position, gap, attachment and phase. |
 
 Ten presets cover pick and place, forward kinematics, elbow branches, an unreachable target, a near-singular posture, orientation control, workspace analysis, a circular obstacle, multi-obstacle planning and joint trajectory analysis. The asterisk after a name means inputs have been edited. Press Enter or leave a numeric field to commit. Invalid values revert. Inputs use degrees, metres and seconds. Exports use radians, metres and seconds. Playback speed changes the viewing rate only.
 
-[Sampled workspace in light mode](docs/screenshots/workspace.png) · [Phone layout](docs/screenshots/mobile.png)
+[Sampled workspace in light mode](docs/screenshots/workspace.png) · [2R phone](docs/screenshots/phone-2r.png) · [3R phone](docs/screenshots/phone-3r.png)
 
 ## Build and verify
 
@@ -65,7 +69,7 @@ Ten presets cover pick and place, forward kinematics, elbow branches, an unreach
 | `npm run test:e2e` | Run Playwright against the built app. Stop any existing preview on port 4173 first. |
 | `npm run portable` | Rebuild the site and write the standalone HTML in the project root and in the Pages bundle |
 | `npm run test:offline` | Exercise the portable file with networking disabled |
-| `npm run screenshots` | Repeat the offline check and regenerate six Chromium captures |
+| `npm run screenshots` | Repeat the offline check and regenerate ten Chromium captures |
 
 Set `CHROMIUM_PATH` to use another compatible local Chromium executable. See [Validation](docs/VALIDATION.md) for the actual results, tolerances and platform coverage.
 
@@ -96,7 +100,7 @@ React and strict TypeScript run on Vite. Custom SVG renders both scene and plots
 
 [Open the published simulator](https://t8pium.github.io/topium-manipulator-studio/). The repository uses **Settings → Pages → GitHub Actions**. The Vite base is `/topium-manipulator-studio/`.
 
-Pull requests run the full Node 24 checks including offline Chromium. Only `main` deploys. See [v1.1 validation](docs/VALIDATION.md) for the measurements.
+Pull requests run the full Node 24 checks including offline Chromium. Only `main` deploys. See [v1.2 validation and historical records](docs/VALIDATION.md) for the measurements.
 
 The [initial production run](https://github.com/t8pium/topium-manipulator-studio/actions/runs/49147162969) passed 64 Vitest cases and 10 Chromium tests before deploying the static bundle. Public verification included the 2R obstacle detour, animation, an unreachable target, workspace sampling and 3R heading control. The [original validation report](docs/VALIDATION.md) records the earlier local review.
 

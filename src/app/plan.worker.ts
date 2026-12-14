@@ -1,7 +1,9 @@
-import { run } from '../engine/run'
-self.onmessage = ({ data }) => {
+import { compute } from '../engine/run'
+import type { Scenario } from '../engine/types'
+
+self.onmessage = ({ data }: MessageEvent<Scenario>) => {
   try {
-    self.postMessage(run(data.scenario, data.goal))
+    self.postMessage(compute(data))
   } catch {
     self.postMessage(null)
   }

@@ -44,6 +44,9 @@ export interface Motion {
   duration: number
   frames: Frame[]
 }
+// Plain motion is an internal building block for a single checked leg.
+// Only a task with explicit manipulation events is playable and exportable.
+export type TaskMotion = Motion & { task: Task }
 export function evaluate(world: World, m: Omit<Motion, 'frames'>, t: number): Frame {
   const { knots, path, duration } = m
   t = Math.min(duration, Math.max(0, t))
@@ -61,7 +64,12 @@ export function evaluate(world: World, m: Omit<Motion, 'frames'>, t: number): Fr
     a = p.map((z, j) => (b[j] - z) * dds)
   const { x, y, phi } = forward(world.robot, q)
   const frame: Frame = { t, q, v, a, x, y, phi }
-  if (m.task) frame.handling = handling(m.task, frame, t / duration)
+  if (m.task) {
+    // A seek uses fraction * duration. Restore exact event fractions when
+    // the inverse division would place a phase button one ulp too early.
+    const u = Object.values(timing).find((value) => value * duration === t) ?? t / duration
+    frame.handling = handling(m.task, frame, u)
+  }
   return frame
 }
 export function trajectory(
@@ -88,7 +96,7 @@ export function trajectory(
   for (let i = 1; i < knots.length; i++) knots[i] = duration * (knots[i] / total)
   return sample(world, { path, duration, knots }, hz)
 }
-function sample(world: World, spec: Omit<Motion, 'frames'>, hz: number): Motion {
+function sample<T extends Omit<Motion, 'frames'>>(world: World, spec: T, hz: number) {
   const { duration } = spec
   const frames: Frame[] = []
   for (let i = 0; i / hz < duration; i++) frames.push(evaluate(world, spec, i / hz))
@@ -96,7 +104,7 @@ function sample(world: World, spec: Omit<Motion, 'frames'>, hz: number): Motion 
   return { ...spec, frames }
 }
 
-export function retime(world: World, m: Motion, duration: number, hz: number) {
+export function retime(world: World, m: TaskMotion, duration: number, hz: number) {
   const knots = m.knots.map((t) => duration * (t / m.duration))
   return sample(world, { path: m.path, knots, duration, task: m.task }, hz)
 }
@@ -107,7 +115,7 @@ export function pickMotion(
   out: number[][],
   back: number[][],
 ) {
-  const tool = s.manipulation!,
+  const tool = s.manipulation,
     { duration, hz } = s
   // trajectory checks every waypoint and continuous edge again in its own world.
   const a = trajectory(approach, out, 1, 1, s.planner.resolution)
