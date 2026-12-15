@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.2.0 · Local review · 14 December 2026
+## 1.2.0 · 14 December 2026
+
+[GitHub Pages deployed v1.2.0](https://github.com/t8pium/topium-manipulator-studio/actions/runs/49218580845) after the automated checks passed. The [tagged source](https://github.com/t8pium/topium-manipulator-studio/tree/v1.2.0) matches the deployed revision.
 
 - Unified all ten examples on the two-leg baseball task. Added a bounded 2R centre solve, both elbow branches and a checked insertion with a validated fallback. Retained the full-pose 3R solver.
 - Stored both arm variants, separated the reset baseline from live edits, moved all IK and planning into a cancellable worker and migrated legacy files and saved copies to scenario v2.

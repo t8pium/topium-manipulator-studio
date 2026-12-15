@@ -1,4 +1,8 @@
-# TOPIUM Manipulator Studio · Local v1.2.0 validation
+# TOPIUM Manipulator Studio · v1.2.0 validation
+
+[GitHub Pages deployed v1.2.0](https://github.com/t8pium/topium-manipulator-studio/actions/runs/49218580845) after the automated checks passed. The [tagged source](https://github.com/t8pium/topium-manipulator-studio/tree/v1.2.0) matches the deployed revision. The original local test record follows.
+
+## Pre-publication validation
 
 14 December 2026 · Linux · Node 24.24.0 · npm 11.21.3 · Chromium 143.0.7499.0
 

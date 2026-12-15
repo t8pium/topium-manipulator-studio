@@ -6,7 +6,7 @@
 
 Can the arm **reach the ball and bring it home without a collision**? Try the same pickup with two joints and three. The two-link arm approaches along its final link. The third joint lets you choose a heading. Both arms use the same jaw geometry and check both the stationary baseball on approach and the attached payload on return.
 
-This branch is a local v1.2 review build. The links above point to the published project. To inspect this revision, run it locally or open the standalone file built from this checkout.
+[GitHub Pages deployed v1.2.0](https://github.com/t8pium/topium-manipulator-studio/actions/runs/49218580845) after the automated checks passed. The [tagged source](https://github.com/t8pium/topium-manipulator-studio/tree/v1.2.0) matches the deployed revision.
 
 ![Three-link arm, draggable baseball and separate approach and carry paths](docs/screenshots/studio.png)
 

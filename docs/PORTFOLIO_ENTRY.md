@@ -4,11 +4,11 @@
 
 **A browser-based robotics workbench for exploring how a planar manipulator reaches a target, avoids obstacles and moves through time.**
 
-## v1.2.0 demonstration · local review build
+## v1.2.0 demonstration
 
 In Pick and place, drag the baseball to (−1.4, 1.3) m. Run the task with each arm. The two-link robot aligns its jaws along the second link. A third revolute joint lets the other arm choose its approach heading. Both stop, close to the 73.2 mm diameter and return under load. The same ball finishes at (1.5142, 0.7993) m for 2R and (1.6048, 0.1483) m for 3R because their home geometry differs.
 
-The links above lead to the published project. This case-study copy describes the v1.2 review build, which has separate local validation.
+[GitHub Pages deployed v1.2.0](https://github.com/t8pium/topium-manipulator-studio/actions/runs/49218580845) after the automated checks passed. The [tagged source](https://github.com/t8pium/topium-manipulator-studio/tree/v1.2.0) matches the deployed revision.
 
 ## Overview
 
